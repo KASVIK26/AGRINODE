@@ -1,0 +1,826 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AGRINODE 3D</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: "Segoe UI", Roboto, Arial, sans-serif; }
+  body { background: linear-gradient(#8fbde8 0%, #d9ebfa 55%, #f3efe2 100%); color: #eaf1fb; }
+  canvas { display: block; }
+  .panel { position: fixed; background: rgba(12, 24, 44, .88); border: 1px solid rgba(255,255,255,.12);
+           border-radius: 12px; padding: 12px; backdrop-filter: blur(6px); }
+  #bar { left: 12px; top: 12px; width: 224px; max-height: calc(100% - 24px); overflow: auto; }
+  h1 { font-size: 17px; margin: 0 0 2px; letter-spacing: .5px; }
+  .sub { font-size: 11px; color: #9fb3cf; margin-bottom: 10px; }
+  h2 { font-size: 11px; text-transform: uppercase; color: #8fa6c6; margin: 12px 0 6px; letter-spacing: 1px; }
+  button { width: 100%; text-align: left; margin: 2px 0; padding: 7px 10px; border-radius: 8px; border: 1px solid #2b405f;
+           background: #172b4a; color: #eaf1fb; font-size: 12.5px; cursor: pointer; }
+  button:hover { background: #21406b; }
+  button.on { background: #2f6fd0; border-color: #6fa4f0; }
+  label { display: flex; gap: 7px; align-items: center; font-size: 12.5px; margin: 5px 0; cursor: pointer; }
+  input[type=range] { width: 100%; }
+  #info { right: 12px; top: 12px; width: 300px; max-height: calc(100% - 24px); overflow: auto; display: none; }
+  #info h3 { margin: 0 24px 6px 0; font-size: 14.5px; }
+  #info p { font-size: 12.5px; color: #c7d6ec; margin: 4px 0 8px; }
+  #info table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  #info td { border-top: 1px solid #2b405f; padding: 4px 3px; vertical-align: top; }
+  #close { position: absolute; right: 8px; top: 8px; width: auto; padding: 1px 8px; }
+  #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .lb { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; font-size: 11px; font-weight: 600;
+        padding: 2px 7px; border-radius: 6px; background: rgba(12,24,44,.85); color: #fff; }
+  .lb.dim { background: #ffd54a; color: #1b1b1b; }
+  .lb::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 7px; background: rgba(12,24,44,.85); }
+  #err { position: fixed; inset: 30% 20%; display: none; color: #10233f; font-size: 15px; text-align: center; }
+  #note { position: fixed; right: 12px; bottom: 10px; font-size: 11px; color: #27364f; background: rgba(255,255,255,.75);
+          padding: 4px 8px; border-radius: 6px; max-width: 420px; }
+  @media (max-width: 700px) { #bar { width: 150px; } #info { width: 220px; } #note { display: none; } }
+</style>
+</head>
+<body>
+<div id="labels"></div>
+<div id="bar" class="panel">
+  <h1>AGRINODE</h1>
+  <div class="sub">Solar field node, 3D build view</div>
+  <h2>Views</h2>
+  <button data-view="field">Whole station</button>
+  <button data-view="open">Inside the box</button>
+  <button data-view="explode">Exploded layers</button>
+  <button data-view="mast">Panel and sensors</button>
+  <button data-view="soil">Soil cutaway</button>
+  <button data-view="back">Camera's side (north)</button>
+  <h2>Show</h2>
+  <label><input type="checkbox" id="tLabels" checked> Names</label>
+  <label><input type="checkbox" id="tWires" checked> Wires</label>
+  <label><input type="checkbox" id="tDims"> Heights and sizes</label>
+  <label><input type="checkbox" id="tCrop" checked> Crop</label>
+  <label><input type="checkbox" id="tCone" checked> Camera view</label>
+  <label><input type="checkbox" id="tLong"> Longer pole (suggested)</label>
+  <label><input type="checkbox" id="tSpin"> Slow turntable</label>
+  <h2>Lid</h2>
+  <button data-lid="solid">Closed</button>
+  <button data-lid="clear">See-through</button>
+  <button data-lid="off">Removed</button>
+  <h2>Spread parts</h2>
+  <input type="range" id="explode" min="0" max="100" value="0">
+  <h2>Brochure</h2>
+  <button id="shot">Save picture (PNG)</button>
+</div>
+<div id="info" class="panel"><button id="close">x</button><h3></h3><p></p><table></table></div>
+<div id="note">Drag to turn, scroll to zoom, right-drag to move, click a part for its wiring. Box and some module sizes are assumed.</div>
+<div id="err">The 3D library did not load. Connect to the internet and reload this page.</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(function () {
+"use strict";
+if (!window.THREE || !THREE.OrbitControls) { document.getElementById("err").style.display = "block"; return; }
+const DATA = /*__DATA__*/null;
+const BOX = DATA.box, SITE = DATA.site;
+const mm = v => v / 1000;
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.01, 60);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+
+scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x8a7458, 0.85));
+const sun = new THREE.DirectionalLight(0xfff1d6, 0.85);
+sun.position.set(1.8, 3.2, 1.4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2.4, bottom: -1.2, near: 0.5, far: 9 });
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xcfe0ff, 0.45);
+fill.position.set(-1.5, 1.2, -2.5);
+scene.add(fill);
+
+/* ---------- helpers ---------- */
+const mat = (color, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.6, metalness: 0.05 }, o));
+const METAL = mat(0xb9c2cc, { metalness: 0.75, roughness: 0.38 });
+const GOLD = mat(0xd9b45a, { metalness: 0.8, roughness: 0.35 });
+const CHIP = mat(0x17191d, { roughness: 0.45 });
+const SILVER = mat(0xd7dbe0, { metalness: 0.85, roughness: 0.3 });
+function mesh(geo, m, parent, x = 0, y = 0, z = 0, shadow = true) {
+  const o = new THREE.Mesh(geo, m);
+  o.position.set(x, y, z);
+  o.castShadow = shadow; o.receiveShadow = shadow;
+  parent.add(o);
+  return o;
+}
+const box = (w, h, d, m, p, x, y, z) => mesh(new THREE.BoxGeometry(w, h, d), m, p, x, y, z);
+const cyl = (r, len, m, p, x, y, z, axis = "y", seg = 28) => {
+  const o = mesh(new THREE.CylinderGeometry(r, r, len, seg), m, p, x, y, z);
+  if (axis === "x") o.rotation.z = Math.PI / 2;
+  if (axis === "z") o.rotation.x = Math.PI / 2;
+  return o;
+};
+function rod(a, b, r, m, parent) {
+  const dir = b.clone().sub(a);
+  const o = mesh(new THREE.CylinderGeometry(r, r, dir.length(), 16), m, parent);
+  o.position.copy(a).add(b).multiplyScalar(0.5);
+  o.quaternion.setFromUnitVectors(V(0, 1, 0), dir.normalize());
+  return o;
+}
+function tube(points, r, color, parent) {
+  const curve = new THREE.CatmullRomCurve3(points, false, "catmullrom", 0.12);
+  return mesh(new THREE.TubeGeometry(curve, 90, r, 8, false), mat(color, { roughness: 0.5 }), parent);
+}
+function canvasTex(w, h, draw) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  draw(c.getContext("2d"), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.anisotropy = 8; t.encoding = THREE.sRGBEncoding;
+  return t;
+}
+function print(text, w, h, parent, x, y, z, fg = "#e8eefc", bg = null, rot = 0) {
+  const tex = canvasTex(512, Math.max(64, Math.round(512 * h / w)), (g, cw, ch) => {
+    if (bg) { g.fillStyle = bg; g.fillRect(0, 0, cw, ch); }
+    g.fillStyle = fg; g.textAlign = "center"; g.textBaseline = "middle";
+    let size = ch * 0.62;
+    g.font = `700 ${size}px Segoe UI, Arial`;
+    const tw = g.measureText(text).width;
+    if (tw > cw * 0.94) g.font = `700 ${size * cw * 0.94 / tw}px Segoe UI, Arial`;
+    g.fillText(text, cw / 2, ch / 2);
+  });
+  const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: !bg }));
+  o.position.set(x, y, z); o.rotation.z = rot;
+  parent.add(o);
+  return o;
+}
+
+/* ---------- labels ---------- */
+const labelLayer = document.getElementById("labels");
+const labels = [];
+function label(text, obj, offset, group, cls = "") {
+  const el = document.createElement("div");
+  el.className = "lb " + cls; el.textContent = text;
+  labelLayer.appendChild(el);
+  labels.push({ el, obj, offset: offset || V(0, 0, 0), group });
+}
+
+/* ---------- geometry of the station ---------- */
+const poleTop = mm(SITE.pole_total - SITE.pole_buried);
+const buried = mm(SITE.pole_buried);
+const POLE_R = 0.024;
+const EXT = 0.762;                      // suggested: 8 ft pole, 2 ft buried = 762 mm higher
+const boxY = poleTop - mm(SITE.box_below_top);
+const W = mm(BOX.w), H = mm(BOX.h), D = mm(BOX.d), T = mm(BOX.wall);
+const boxZ = -(POLE_R + D / 2 + T + 0.008);
+
+const station = new THREE.Group(); scene.add(station);
+const mast = new THREE.Group(); station.add(mast);      // everything that rises with a longer pole
+
+/* ---------- main enclosure ---------- */
+const encl = new THREE.Group();
+encl.position.set(0, boxY, boxZ);
+encl.rotation.y = Math.PI;            // lid faces north (-Z)
+mast.add(encl);
+const abs = mat(0xe9ecef, { roughness: 0.5 });
+const shell = new THREE.Group(); encl.add(shell);
+box(W + 2 * T, H + 2 * T, T, abs, shell, 0, 0, -D / 2 - T / 2);
+box(T, H, D, abs, shell, -W / 2 - T / 2, 0, 0);
+box(T, H, D, abs, shell, W / 2 + T / 2, 0, 0);
+box(W + 2 * T, T, D, abs, shell, 0, H / 2 + T / 2, 0);
+box(W + 2 * T, T, D, abs, shell, 0, -H / 2 - T / 2, 0);
+box(W - 0.006, H - 0.006, 0.002, mat(0x8d97a6, { roughness: 0.8 }), shell, 0, 0, -D / 2 + 0.001);   // mounting plate
+for (const sy of [-1, 1]) box(W * 0.9, 0.016, 0.004, abs, shell, 0, sy * (H / 2 + 0.012), -D / 2 - 0.001);
+for (const y of [H * 0.32, -H * 0.32]) {                 // U-bolts round the pole
+  const u = mesh(new THREE.TorusGeometry(POLE_R + 0.004, 0.0035, 10, 36, Math.PI), METAL, shell, 0, y, -D / 2 - T - 0.032);
+  u.rotation.x = -Math.PI / 2;
+}
+
+/* layout coordinates: u right, v down, d out from the back plate (mm) */
+const L = (u, v, d) => V(mm(u) - W / 2, H / 2 - mm(v), mm(d) - D / 2);
+
+const camPart = DATA.parts.find(p => p.id === "cam");
+const camU = camPart.x + camPart.w / 2, camV = camPart.y + camPart.h / 2;
+
+/* lid */
+const lid = new THREE.Group(); encl.add(lid);
+const lidMat = mat(0xe9ecef, { roughness: 0.45, transparent: true, opacity: 1 });
+(function () {
+  const s = new THREE.Shape();
+  const w = W / 2 + T, h = H / 2 + T, r = 0.008;
+  s.moveTo(-w + r, -h); s.lineTo(w - r, -h); s.quadraticCurveTo(w, -h, w, -h + r); s.lineTo(w, h - r);
+  s.quadraticCurveTo(w, h, w - r, h); s.lineTo(-w + r, h); s.quadraticCurveTo(-w, h, -w, h - r); s.lineTo(-w, -h + r);
+  s.quadraticCurveTo(-w, -h, -w + r, -h);
+  const hole = new THREE.Path();
+  const c = L(camU, camV, 0);
+  hole.absarc(c.x, c.y, 0.013, 0, Math.PI * 2, true);
+  s.holes.push(hole);
+  mesh(new THREE.ExtrudeGeometry(s, { depth: 0.005, bevelEnabled: false }), lidMat, lid, 0, 0, D / 2);
+  mesh(new THREE.CircleGeometry(0.0145, 32), mat(0x9fdcff, { transparent: true, opacity: 0.35, roughness: 0.05 }), lid, c.x, c.y, D / 2 + 0.0056, false);
+  mesh(new THREE.TorusGeometry(0.0145, 0.0018, 10, 36), mat(0x33383f), lid, c.x, c.y, D / 2 + 0.0055);
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    cyl(0.0045, 0.003, METAL, lid, sx * (W / 2 - 0.006), sy * (H / 2 - 0.006), D / 2 + 0.0062, "z");
+  }
+  print("AGRINODE", 0.062, 0.015, lid, -0.006, H * 0.3, D / 2 + 0.0056, "#17448c");
+  print("ICAR Indore field node", 0.07, 0.008, lid, -0.006, H * 0.3 - 0.015, D / 2 + 0.0056, "#44536b");
+})();
+
+/* ---------- internal parts ---------- */
+const partGroups = {};
+const clickable = [];
+function pcb(g, w, h, color, z = 0) { return box(mm(w), mm(h), 0.0016, mat(color, { roughness: 0.5 }), g, 0, 0, z); }
+function pins(g, n, x, y, z, vertical = true) {
+  for (let i = 0; i < n; i++) cyl(0.0008, 0.004, GOLD, g, x + (vertical ? 0 : i * 0.00254), y - (vertical ? i * 0.00254 : 0), z, "z", 8);
+}
+function holes(g, w, h) {
+  for (const sx of [-1, 1]) for (const sy of [-1, 1])
+    mesh(new THREE.TorusGeometry(0.0017, 0.0006, 6, 16), GOLD, g, sx * mm(w / 2 - 2.5), sy * mm(h / 2 - 2.5), 0.0012, false);
+}
+function terminal(g, x, y, n, z = 0.005) {
+  box(n * 0.005, 0.008, 0.009, mat(0x1f8a4c), g, x, y, z);
+  for (let i = 0; i < n; i++) cyl(0.0017, 0.002, SILVER, g, x - (n - 1) * 0.0025 + i * 0.005, y, z + 0.0052, "z", 14);
+}
+
+const builders = {
+  esp(g, p) {
+    const w = p.w, h = p.h, top = mm(h / 2);
+    const Y = v => top - mm(v);                       // v mm from the modem end
+    pcb(g, w, h, 0x14478a);
+    box(0.024, 0.030, 0.0026, SILVER, g, 0, Y(20), 0.002);
+    print("SIM7670G 4G + GNSS", 0.022, 0.006, g, 0, Y(20), 0.0035, "#1c1f24");
+    box(0.013, 0.016, 0.002, SILVER, g, 0.005, Y(43), 0.0018);                       // SIM
+    box(0.009, 0.009, 0.0034, SILVER, g, -mm(w / 2) + 0.003, Y(40), 0.0024);          // USB-C
+    box(0.012, 0.012, 0.0018, SILVER, g, 0.004, Y(62), 0.0016);                       // TF
+    box(0.005, 0.017, 0.0022, mat(0xeee7d8), g, -mm(w / 2) + 0.006, Y(70), 0.0018);   // camera connector
+    box(0.009, 0.009, 0.0014, CHIP, g, 0.002, Y(91), 0.0015);
+    print("ESP32-S3", 0.0085, 0.0028, g, 0.002, Y(91), 0.0024);
+    box(0.005, 0.006, 0.0012, CHIP, g, -0.006, Y(80), 0.0014);
+    print("Waveshare", 0.022, 0.005, g, 0.003, Y(103), 0.0009, "#dbe6ff");
+    for (const [dx, v] of [[-0.010, 4], [0.010, 4], [0.011, 100]]) cyl(0.0016, 0.0026, GOLD, g, dx, Y(v), 0.0022, "z", 14);
+    for (const side of [-1, 1]) {
+      const x = side * mm(w / 2 - 1.2);
+      box(0.0022, 19 * 0.00254, 0.0022, CHIP, g, x, Y(104.5) + 9 * 0.00254, 0.0018);
+      for (let r = 0; r < 19; r++) cyl(0.0006, 0.006, GOLD, g, x, Y(104.5) + r * 0.00254, 0.0035, "z", 8);
+    }
+    box(0.021, 0.077, 0.004, CHIP, g, 0, Y(62), -0.0215);                             // holder under the board
+    cyl(0.0092, 0.065, mat(0x1d8f6a, { roughness: 0.35 }), g, 0, Y(62), -0.0115);
+    cyl(0.0035, 0.002, SILVER, g, 0, Y(62) + 0.033, -0.0115);
+    for (const sx of [-1, 1]) for (const v of [4, 106]) cyl(0.0022, 0.022, GOLD, g, sx * 0.012, Y(v), -0.012, "z", 6);
+  },
+  cells(g, p) {
+    box(mm(p.w), mm(p.h), 0.004, CHIP, g, 0, 0, -0.0085);
+    for (const sy of [-1, 1]) box(mm(p.w), 0.004, 0.016, CHIP, g, 0, sy * (mm(p.h / 2) - 0.002), -0.002);
+    for (let i = -1; i <= 1; i++) {
+      const x = i * 0.0205;
+      cyl(0.0092, 0.065, mat(0x1d8f6a, { roughness: 0.35 }), g, x, 0, 0.002);
+      cyl(0.0035, 0.002, SILVER, g, x, 0.0335, 0.002);
+      cyl(0.0088, 0.0012, SILVER, g, x, -0.033, 0.002);
+      print("MOLICEL M35A", 0.05, 0.007, g, x, 0, 0.0114, "#ffffff", null, Math.PI / 2);
+    }
+  },
+  mgr(g, p) {
+    pcb(g, p.w, p.h, 0x15366e); holes(g, p.w, p.h);
+    box(0.011, 0.011, 0.006, mat(0x555a63, { metalness: 0.4 }), g, 0.002, 0.003, 0.004);
+    print("4R7", 0.008, 0.004, g, 0.002, 0.003, 0.0072);
+    box(0.007, 0.007, 0.0014, CHIP, g, -0.009, 0.004, 0.0016);
+    box(0.009, 0.007, 0.0034, SILVER, g, mm(p.w / 2) - 0.004, 0.006, 0.0026);
+    terminal(g, -0.012, -mm(p.h / 2) + 0.005, 2); terminal(g, 0.011, -mm(p.h / 2) + 0.005, 2);
+    terminal(g, -0.006, mm(p.h / 2) - 0.005, 2);
+    box(0.010, 0.005, 0.003, mat(0xb52b27), g, 0.012, 0.011, 0.0024);
+    print("SOLAR POWER MANAGER (D)", 0.04, 0.005, g, 0, -0.008, 0.0010);
+  },
+  ina(g, p, tag) {
+    pcb(g, p.w, p.h, 0x5b2a86); holes(g, p.w, p.h);
+    terminal(g, 0, mm(p.h / 2) - 0.005, 2);
+    box(0.006, 0.0032, 0.002, CHIP, g, 0, 0.0005, 0.0016);
+    print("R100", 0.005, 0.0022, g, 0, 0.0005, 0.0028);
+    box(0.004, 0.004, 0.0012, CHIP, g, 0.006, -0.004, 0.0014);
+    pins(g, 6, -0.0064, -mm(p.h / 2) + 0.0025, 0.002, false);
+    print(tag, 0.019, 0.004, g, -0.001, -0.0045, 0.0010);
+  },
+  max(g, p) {
+    pcb(g, p.w, p.h, 0x1f4fa3); holes(g, p.w, p.h);
+    box(0.004, 0.004, 0.0012, CHIP, g, 0, 0.001, 0.0014);
+    pins(g, 5, -0.005, -0.006, 0.002, false);
+    print("MAX17048", 0.015, 0.0035, g, 0, 0.0055, 0.0010);
+  },
+  rtc(g, p) {
+    pcb(g, p.w, p.h, 0x1d7a46); holes(g, p.w, p.h);
+    cyl(0.007, 0.003, SILVER, g, 0.006, 0, 0.0026, "z");
+    box(0.006, 0.006, 0.0014, CHIP, g, -0.007, 0.001, 0.0016);
+    pins(g, 4, -0.012, 0.004, 0.002);
+    print("SD3031 RTC", 0.022, 0.004, g, -0.002, -0.0085, 0.0010);
+  },
+  aht(g, p) {
+    pcb(g, p.w, p.h, 0x7b3fb5); holes(g, p.w, p.h);
+    box(0.005, 0.005, 0.002, mat(0xf2f2f2), g, 0, 0.001, 0.0018);
+    pins(g, 4, -0.0038, -0.0055, 0.002, false);
+    print("AHT20", 0.012, 0.0034, g, 0, 0.0056, 0.0010);
+  },
+  perf(g, p, tag) {
+    const tex = canvasTex(256, 256, (c, w, h) => {
+      c.fillStyle = "#2f8f5b"; c.fillRect(0, 0, w, h);
+      for (let x = 12; x < w; x += 22) for (let y = 12; y < h; y += 22) {
+        c.fillStyle = "#d9b45a"; c.beginPath(); c.arc(x, y, 6, 0, 7); c.fill();
+        c.fillStyle = "#1b3a28"; c.beginPath(); c.arc(x, y, 2.4, 0, 7); c.fill();
+      }
+    });
+    box(mm(p.w), mm(p.h), 0.0016, mat(0xffffff, { map: tex }), g, 0, 0, 0);
+    print(tag, mm(p.w) * 0.9, 0.0045, g, 0, -mm(p.h / 2) + 0.0036, 0.0011, "#fff", "#14472c");
+  },
+  hub(g, p) {
+    builders.perf(g, p, "3V3 GND SDA SCL");
+    [0xf77f00, 0x222222, 0x1d6fd1, 0xf2c200].forEach((c, i) => box(0.022, 0.0026, 0.003, mat(c), g, 0, 0.007 - i * 0.0042, 0.0025));
+  },
+  sw(g, p) {
+    builders.perf(g, p, "IRLZ44N");
+    box(0.010, 0.009, 0.0042, CHIP, g, -0.008, 0.001, 0.003);                  // TO-220
+    box(0.010, 0.006, 0.0014, SILVER, g, -0.008, 0.0085, 0.002);
+    for (const y of [-0.001, -0.004]) { cyl(0.0012, 0.006, mat(0xd8c49a), g, 0.007, y, 0.002, "x", 10); }
+  },
+  xl(g, p) {
+    pcb(g, p.w, p.h, 0x1c3f94); holes(g, p.w, p.h);
+    for (const y of [0.016, -0.016]) { cyl(0.0052, 0.010, SILVER, g, -0.008, y, 0.006, "z"); cyl(0.0053, 0.002, CHIP, g, -0.008, y, 0.0016, "z"); }
+    mesh(new THREE.TorusGeometry(0.0055, 0.003, 12, 28), mat(0xb7742f, { metalness: 0.6 }), g, 0.006, -0.007, 0.0042);
+    box(0.019, 0.013, 0.006, CHIP, g, 0.003, 0.0085, 0.004);
+    print("12.0", 0.017, 0.010, g, 0.003, 0.0085, 0.0072, "#ff3b30", "#190606");
+    terminal(g, 0.006, mm(p.h / 2) - 0.005, 2); terminal(g, 0.006, -mm(p.h / 2) + 0.005, 2);
+    print("XL6009", 0.015, 0.0045, g, -0.007, 0, 0.0010);
+  },
+  rs485(g, p) {
+    pcb(g, p.w, p.h, 0x1b5e9a);
+    box(0.009, 0.007, 0.003, mat(0xe0b100), g, 0, 0.002, 0.002);
+    box(0.006, 0.006, 0.0014, CHIP, g, 0, -0.009, 0.0016);
+    pins(g, 4, -0.0038, mm(p.h / 2) - 0.0025, 0.002, false);
+    terminal(g, 0, -mm(p.h / 2) + 0.005, 3, 0.004);
+    print("TTL-RS485 (C)", 0.028, 0.004, g, 0, 0.012, 0.0010, "#fff", null, Math.PI / 2);
+  },
+  cam(g) {
+    box(0.014, 0.014, 0.003, mat(0x9aa3b0, { metalness: 0.4 }), g, 0, 0, -0.004);
+    for (const sx of [-1, 1]) cyl(0.0018, 0.052, GOLD, g, sx * 0.0058, 0, -0.030, "z", 6);
+    box(0.0105, 0.0105, 0.004, CHIP, g, 0, 0, -0.0005);
+    cyl(0.0052, 0.006, CHIP, g, 0, 0, 0.0042, "z");
+    cyl(0.0036, 0.0008, mat(0x1b2b55, { metalness: 0.9, roughness: 0.08 }), g, 0, 0, 0.0076, "z");
+    mesh(new THREE.TorusGeometry(0.0044, 0.0005, 8, 28), SILVER, g, 0, 0, 0.0074);
+  },
+  gnss(g) {
+    box(0.026, 0.006, 0.026, CHIP, g, 0, 0, 0);
+    box(0.022, 0.005, 0.022, mat(0xc9a86a), g, 0, 0.0045, 0);
+    cyl(0.0022, 0.0012, SILVER, g, 0.002, 0.0074, 0);
+  },
+  lte(g, p) {
+    box(0.0008, mm(p.h), 0.022, mat(0x23262c), g, 0, 0, 0);
+    for (let i = 0; i < 4; i++) box(0.0012, mm(p.h) * 0.8, 0.0016, GOLD, g, 0.0004, 0, -0.007 + i * 0.0047);
+  },
+  fuse(g) {
+    cyl(0.0055, 0.026, mat(0xb03a2e, { transparent: true, opacity: 0.85 }), g, 0, 0, 0, "x");
+    for (const s of [-1, 1]) cyl(0.0062, 0.006, CHIP, g, s * 0.015, 0, 0, "x");
+    print("5A", 0.012, 0.007, g, 0, 0, 0.0058);
+  }
+};
+
+const explodeDepth = { cells: 0.035, mgr: 0.075, ina1: 0.095, ina2: 0.095, max: 0.11, hub: 0.105, rtc: 0.09, aht: 0.07,
+  rs485: 0.06, xl: 0.065, sw: 0.095, fuse: 0.05, esp: 0.14, cam: 0.2, gnss: 0.05, lte: 0.02 };
+
+for (const p of DATA.parts) {
+  const g = new THREE.Group();
+  const centre = L(p.x + p.w / 2, p.y + p.h / 2, (p.z0 + p.z1) / 2);
+  if (!["cells", "gnss", "lte", "cam", "fuse", "esp"].includes(p.id)) centre.z = mm(p.z0) - D / 2 + 0.001;
+  if (p.id === "esp") centre.z = mm(p.z0 + 1) - D / 2;
+  if (p.id === "cells") centre.z = mm(11) - D / 2;
+  g.position.copy(centre);
+  g.userData = { part: p, home: centre.clone(), lift: explodeDepth[p.id] || 0.05 };
+  if (p.id === "ina1") builders.ina(g, p, "INA219 0x40");
+  else if (p.id === "ina2") builders.ina(g, p, "INA219 0x41");
+  else builders[p.id](g, p);
+  encl.add(g);
+  partGroups[p.id] = g;
+  g.traverse(o => { if (o.isMesh) { o.userData.partId = p.id; clickable.push(o); } });
+  label(p.short, g, V(0, 0, 0.012), "inner");
+}
+if (partGroups.gnss) partGroups.gnss.position.z = mm(35) - D / 2;
+
+/* glands and a short length of each cable */
+for (const gl of DATA.glands) {
+  const x = mm(gl.x) - W / 2, y = -H / 2 - T;
+  cyl(0.0095, 0.006, mat(0x30343b), shell, x, y - 0.003, 0.008, "y", 6);
+  cyl(0.0075, 0.012, mat(0x30343b), shell, x, y - 0.012, 0.008);
+  cyl(0.0036, 0.016, CHIP, shell, x, y - 0.024, 0.008);
+}
+cyl(0.006, 0.005, mat(0x555c66), shell, W / 2 + T + 0.002, -H * 0.28, 0.006, "x");   // vent plug
+
+/* internal wiring */
+const innerWires = new THREE.Group(); encl.add(innerWires);
+const wireList = [];
+const esp = DATA.parts.find(p => p.id === "esp");
+const pinPos = (header, row) => [header === 2 ? esp.x + 1.2 : esp.x + esp.w - 1.2, esp.y + 104.5 - (row - 1) * 2.54, 32];
+function wire(id, parts, color, a, b, lift = 12, r = 0.00085) {
+  const mid1 = [a[0] * 0.7 + b[0] * 0.3, a[1] * 0.7 + b[1] * 0.3, Math.max(a[2], b[2]) + lift * 0.6];
+  const mid2 = [a[0] * 0.3 + b[0] * 0.7, a[1] * 0.3 + b[1] * 0.7, Math.max(a[2], b[2]) + lift * 0.6];
+  const o = tube([L(...a), L(...mid1), L(...mid2), L(...b)], r * 0.72, color, innerWires);
+  o.userData = { id, parts };
+  wireList.push(o);
+}
+const RED = 0xd62828, BLK = 0x1c1c1c, ORG = 0xf77f00, BLU = 0x1d6fd1, YEL = 0xf2c200, GRN = 0x2a9d4a,
+      WHT = 0xe8eaee, GRY = 0x8d99ae, BRN = 0x8b4a20;
+const gx = i => DATA.glands[i].x;
+const BOT = 229;
+wire("P1", ["ina1"], RED, [gx(0), BOT, 43], [14, 68, 16], 26, 0.0012);
+wire("P3", ["mgr"], BLK, [gx(0) + 3, BOT, 43], [12, 131, 16], 24, 0.0012);
+wire("P2", ["ina1", "mgr"], RED, [22, 68, 16], [16, 131, 16], 20, 0.0012);
+wire("P4", ["cells", "fuse"], RED, [20, 214, 16], [24, 223, 12], 10, 0.0012);
+wire("P4", ["fuse", "mgr"], RED, [48, 223, 12], [24, 97, 16], 20, 0.0012);
+wire("P5", ["cells", "mgr"], BLK, [40, 140, 16], [30, 97, 16], 14, 0.0012);
+wire("P6", ["fuse", "max"], RED, [40, 220, 12], [42, 84, 11], 30);
+wire("P8", ["mgr", "ina2"], RED, [36, 131, 16], [16, 42, 16], 24, 0.0012);
+wire("P9", ["ina2", "sw"], RED, [22, 42, 16], [78, 155, 18], 26, 0.0012);
+wire("P11", ["sw", "esp"], RED, [76, 154, 18], [57, 78, 28], 14, 0.0014);
+wire("P11", ["esp"], CHIP.color.getHex(), [57, 78, 28], [76, 78, 28], 2, 0.0026);
+wire("S1", ["esp", "sw"], GRY, pinPos(2, 7), [80, 160, 18]);
+wire("S5", ["sw", "xl"], RED, [90, 174, 18], [96, 183, 21], 10, 0.0012);
+wire("S4", ["sw", "xl"], BLK, [80, 166, 18], [82, 183, 21], 14, 0.0012);
+wire("R9", ["esp", "rs485"], ORG, pinPos(1, 1), [60, 91, 11], 22);
+wire("R1", ["esp", "rs485"], GRN, pinPos(2, 5), [63, 91, 11], 14);
+wire("R2", ["rs485", "esp"], WHT, [67, 91, 11], pinPos(2, 12), 10);
+wire("R4", ["rs485"], YEL, [60, 128, 12], [gx(1) - 2, BOT, 43], 20);
+wire("R5", ["rs485"], BLU, [65, 128, 12], [gx(1), BOT, 43], 24);
+wire("R6", ["xl"], BRN, [96, 223, 21], [gx(1) + 2, BOT, 43], 22, 0.0012);
+wire("R7", ["xl"], BLK, [90, 223, 21], [gx(1) + 4, BOT, 43], 18, 0.0012);
+wire("I3", ["esp", "hub"], BLU, pinPos(2, 10), [64, 52, 16]);
+wire("I4", ["esp", "hub"], YEL, pinPos(2, 8), [60, 56, 16], 16);
+wire("I2", ["esp", "hub"], BLK, pinPos(2, 1), [56, 59, 16], 20);
+wire("I1", ["esp", "hub"], ORG, pinPos(1, 2), [66, 47, 16], 24);
+wire("I5", ["hub", "aht"], GRY, [41, 44, 16], [20, 28, 12], 8);
+wire("I6", ["hub", "rtc"], GRY, [52, 41, 16], [50, 32, 13], 5);
+wire("I7", ["hub", "ina1"], GRY, [41, 56, 16], [26, 82, 14], 10);
+wire("I8", ["hub", "ina2"], GRY, [41, 50, 16], [28, 54, 14], 8);
+wire("I9", ["hub", "max"], GRY, [48, 60, 16], [44, 72, 11], 8);
+wire("I10", ["hub"], GRY, [62, 60, 16], [gx(2), BOT, 43], 34, 0.0014);
+wire("I11", ["hub"], GRY, [68, 60, 16], [gx(3), BOT, 43], 30, 0.0014);
+wire("M1", ["esp", "cam"], ORG, [78, 108, 31], [camU, camV, 52], 4, 0.0022);
+wire("M2", ["lte", "esp"], CHIP.color.getHex(), [2, 20, 28], [85, 42, 30], 22, 0.0007);
+wire("M3", ["gnss", "esp"], CHIP.color.getHex(), [88, 8, 34], [96, 42, 30], 6, 0.0007);
+
+/* ---------- pole ---------- */
+const galv = mat(0xaab4bf, { metalness: 0.7, roughness: 0.45 });
+cyl(POLE_R, poleTop + buried, galv, station, 0, (poleTop - buried) / 2, 0);
+const extension = new THREE.Group(); extension.visible = false; station.add(extension);
+cyl(POLE_R * 1.25, 0.1, mat(0x7d8793, { metalness: 0.7 }), extension, 0, poleTop, 0);
+cyl(POLE_R, EXT, galv, extension, 0, poleTop + EXT / 2, 0);
+cyl(0.007, 0.16, mat(0x5d6673, { metalness: 0.8 }), station, 0, -buried + 0.07, 0, "x");
+const concrete = mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.5, 40, 1, false, Math.PI * 1.0, Math.PI * 1.5),
+  mat(0xb9bcc0, { roughness: 0.95, side: THREE.DoubleSide }), station, 0, -0.25, 0);
+const section = mat(0x8f949b, { roughness: 1, side: THREE.DoubleSide });
+for (const sideX of [true, false]) {
+  const face = mesh(new THREE.PlaneGeometry(0.125 - POLE_R, 0.5), section, station,
+    sideX ? (0.125 + POLE_R) / 2 : 0.0012, -0.25, sideX ? -0.0012 : -(0.125 + POLE_R) / 2, false);
+  if (!sideX) face.rotation.y = Math.PI / 2;
+}
+
+/* ---------- solar panel ---------- */
+const panel = new THREE.Group(); mast.add(panel);
+panel.position.set(0, poleTop + 0.12, 0);
+panel.rotation.x = THREE.MathUtils.degToRad(SITE.panel_tilt);   // faces south (+Z)
+const pw = mm(SITE.panel_w), ph = mm(SITE.panel_h);
+const cellsTex = canvasTex(1024, 720, (c, w, h) => {
+  c.fillStyle = "#cfd8e6"; c.fillRect(0, 0, w, h);
+  const nx = 9, ny = 4, cw = (w - 30) / nx, ch = (h - 30) / ny;
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+    const g = c.createLinearGradient(i * cw, j * ch, (i + 1) * cw, (j + 1) * ch);
+    g.addColorStop(0, "#1d3f7c"); g.addColorStop(0.5, "#2a569f"); g.addColorStop(1, "#142f61");
+    c.fillStyle = g; c.fillRect(17 + i * cw, 17 + j * ch, cw - 5, ch - 5);
+    c.strokeStyle = "rgba(220,232,250,.55)"; c.lineWidth = 2;
+    for (let k = 1; k < 3; k++) { c.beginPath(); c.moveTo(17 + i * cw + k * cw / 3, 17 + j * ch); c.lineTo(17 + i * cw + k * cw / 3, 12 + (j + 1) * ch); c.stroke(); }
+  }
+});
+box(pw, 0.022, ph, METAL, panel, 0, 0, 0);
+mesh(new THREE.PlaneGeometry(pw - 0.016, ph - 0.016), mat(0xffffff, { map: cellsTex, roughness: 0.18, metalness: 0.25 }), panel, 0, 0.0115, 0).rotation.x = -Math.PI / 2;
+box(0.09, 0.022, 0.06, CHIP, panel, 0, -0.02, -0.02);
+for (const sx of [-1, 1]) box(0.018, 0.012, ph * 0.9, galv, panel, sx * pw * 0.28, -0.017, 0);
+box(pw * 0.62, 0.014, 0.03, galv, panel, 0, -0.028, 0);
+cyl(POLE_R * 0.8, 0.09, galv, mast, 0, poleTop + 0.05, 0);
+label("10 W solar panel, faces south", panel, V(0, 0.05, 0.1), "outer");
+
+/* ---------- VEML7700 box ---------- */
+const veml = new THREE.Group(); mast.add(veml);
+const vx = 0.31, vy = poleTop + 0.24;
+rod(V(0, poleTop - 0.02, 0), V(vx, poleTop - 0.02, 0), 0.007, galv, mast);
+rod(V(vx, poleTop - 0.02, 0), V(vx, vy - 0.016, 0), 0.007, galv, mast);
+veml.position.set(vx, vy, 0);
+box(0.075, 0.03, 0.05, mat(0xcdeeff, { transparent: true, opacity: 0.32, roughness: 0.05 }), veml, 0, 0, 0).castShadow = false;
+box(0.077, 0.004, 0.052, mat(0xd9dde2), veml, 0, -0.016, 0);
+box(0.026, 0.0016, 0.022, mat(0x5b2a86), veml, 0, -0.006, 0);
+box(0.005, 0.002, 0.004, mat(0xf5f5f5), veml, 0, -0.004, 0);
+label("VEML7700 light sensor", veml, V(0, 0.035, 0), "outer");
+
+/* ---------- Stevenson screen ---------- */
+const screen = new THREE.Group(); mast.add(screen);
+const stX = -0.36, stY = 0.80;
+screen.position.set(stX, stY, 0);
+rod(V(0, stY - 0.13, 0), V(stX, stY - 0.13, 0), 0.008, galv, mast);
+const white = mat(0xfbfbf8, { roughness: 0.7, side: THREE.DoubleSide });
+for (let i = 0; i < 7; i++) {
+  const prof = [new THREE.Vector2(0.040, 0.016), new THREE.Vector2(0.068, -0.004), new THREE.Vector2(0.067, -0.008), new THREE.Vector2(0.038, 0.011)];
+  mesh(new THREE.LatheGeometry(prof, 48), white, screen, 0, -0.075 + i * 0.024, 0);
+}
+mesh(new THREE.CylinderGeometry(0.03, 0.068, 0.028, 48), white, screen, 0, 0.098, 0);
+cyl(0.045, 0.012, white, screen, 0, -0.095, 0);
+cyl(0.012, 0.04, white, screen, 0, -0.118, 0);
+for (let a = 0; a < 3; a++) cyl(0.002, 0.2, METAL, screen, 0.033 * Math.cos(a * 2.094), 0, 0.033 * Math.sin(a * 2.094));
+box(0.012, 0.10, 0.004, white, screen, 0, -0.04, 0);
+box(0.016, 0.022, 0.0016, mat(0x7b3fb5), screen, 0, -0.005, 0.004);
+box(0.004, 0.004, 0.002, SILVER, screen, 0, -0.005, 0.006);
+label("Stevenson screen (BME280)", screen, V(0, 0.13, 0), "outer");
+
+/* ---------- outside cables ---------- */
+const boxBottom = boxY - H / 2 - T - 0.03;
+const glandX = i => -(mm(DATA.glands[i].x) - W / 2);
+const glandZ = boxZ - 0.008;
+const g0 = i => V(glandX(i), boxBottom, glandZ);
+const drip = (i, dx) => V(glandX(i) + dx, boxBottom - 0.07, glandZ - 0.004);
+tube([g0(0), drip(0, 0.004), V(0.03, boxY - 0.1, -0.02), V(0.028, poleTop - 0.05, 0.012), V(0.0, poleTop + 0.09, 0.02)], 0.0034, 0x16181c, mast);
+tube([g0(2), drip(2, -0.01), V(-0.06, stY - 0.15, -0.03), V(-0.2, stY - 0.142, -0.008), V(stX, stY - 0.13, -0.006), V(stX, stY - 0.1, 0)], 0.0028, 0x2b6cb0, mast);
+tube([g0(3), drip(3, 0.002), V(-0.034, boxY - 0.06, -0.02), V(-0.02, poleTop - 0.12, -0.03), V(0.06, poleTop - 0.03, -0.012), V(vx - 0.008, poleTop - 0.03, -0.01), V(vx, vy - 0.015, 0)], 0.0028, 0x2b6cb0, mast);
+
+/* ---------- soil sensor, section view in the north-east quadrant ---------- */
+const sensX = mm(SITE.sensor_offset), sensY = -mm(SITE.sensor_depth);
+const sensor = new THREE.Group(); station.add(sensor);
+sensor.position.set(sensX, sensY, -0.022);
+box(0.065, 0.045, 0.03, mat(0x232a36, { roughness: 0.4 }), sensor, 0, 0, 0);
+for (const dy of [-0.014, 0, 0.014]) cyl(0.0022, 0.07, SILVER, sensor, -0.067, dy, 0, "x", 12);
+print("7-in-1", 0.05, 0.016, sensor, 0, 0.004, -0.0155, "#ffffff").rotation.y = Math.PI;
+label("Soil sensor, 200 mm deep", sensor, V(0, 0.04, 0), "outer");
+const buriedCable = new THREE.Group(); station.add(buriedCable);
+const lowCable = tube([V(sensX + 0.033, sensY, -0.022), V(sensX + 0.12, sensY + 0.01, -0.022), V(sensX + 0.1, -0.02, -0.022),
+  V(0.55, 0.004, -0.03), V(0.12, 0.008, -0.07), V(0.04, 0.07, -0.05)], 0.006, 0x14161a, buriedCable);
+let upperCable;
+function drawUpperCable(offset) {
+  if (upperCable) { buriedCable.remove(upperCable); upperCable.geometry.dispose(); }
+  upperCable = tube([V(0.04, 0.07, -0.05), V(0.03, boxY * 0.55, -0.03), V(0.02, boxY - 0.24 + offset, -0.04),
+    V(glandX(1), boxBottom - 0.08 + offset, glandZ), V(glandX(1), boxBottom + offset, glandZ)], 0.0042, 0x14161a, buriedCable);
+}
+drawUpperCable(0);
+
+/* ---------- ground ---------- */
+function soilTex(base, speck) {
+  return canvasTex(512, 512, (c, w, h) => {
+    c.fillStyle = base; c.fillRect(0, 0, w, h);
+    let s = 7;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 2600; i++) { c.fillStyle = speck[i % speck.length]; c.beginPath(); c.arc(rnd() * w, rnd() * h, rnd() * 3 + 0.6, 0, 7); c.fill(); }
+  });
+}
+const turf = mat(0xffffff, { map: soilTex("#6d5434", ["#5a4429", "#7f6542", "#6f7a38"]), roughness: 1 });
+const layers = [
+  [0.0, 0.14, "#4a3524", ["#3b2a1c", "#5b432e"]],
+  [0.14, 0.36, "#5f4630", ["#4d3825", "#72573c"]],
+  [0.36, 0.68, "#7a5f43", ["#665035", "#91765a"]]
+];
+for (const [top, bottom, base, speck] of layers) {
+  const side = mat(0xffffff, { map: soilTex(base, speck), roughness: 1 });
+  const m = [side, side, top === 0 ? turf : side, side, side, side];
+  const h = bottom - top, y = -(top + bottom) / 2;
+  const west = mesh(new THREE.BoxGeometry(1.1, h, 2.1), m, station, -1.1 / 2 - 0.0005, y, 0);
+  const se = mesh(new THREE.BoxGeometry(1.5, h, 1.05), m, station, 0.75, y, 0.525 + 0.0005);
+  west.castShadow = se.castShadow = false;
+}
+const floorNE = mesh(new THREE.BoxGeometry(1.5, 0.02, 1.05), mat(0x8b7153, { roughness: 1 }), station, 0.75, -0.69, -0.525);
+floorNE.castShadow = false;
+
+/* ---------- crop ---------- */
+const crop = new THREE.Group(); station.add(crop);
+(function () {
+  let s = 12345;
+  const rnd = () => (s = (s * 48271) % 2147483647) / 2147483647;
+  const n = 560;
+  const stalk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0022, 0.0034, 1, 5), mat(0x88a33f, { roughness: 0.9 }), n);
+  const head = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 7), mat(0xd3ad3c, { roughness: 0.8 }), n);
+  const d = new THREE.Object3D();
+  let i = 0;
+  while (i < n) {
+    const x = -1.05 + rnd() * 2.5, z = -1.0 + rnd() * 2.0;
+    if (x > -0.05 && z < 0.05) continue;                 // section quadrant
+    if (Math.abs(x) < 0.6 && Math.abs(z) < 0.55) continue; // clear around the station
+    const h = mm(SITE.crop_height) * (0.82 + rnd() * 0.2);
+    const tx = (rnd() - 0.5) * 0.12, tz = (rnd() - 0.5) * 0.12;
+    d.position.set(x, h / 2, z); d.rotation.set(tz, 0, tx); d.scale.set(1, h, 1); d.updateMatrix();
+    stalk.setMatrixAt(i, d.matrix);
+    d.position.set(x - Math.sin(tx) * h / 2, h, z + Math.sin(tz) * h / 2); d.scale.set(0.008, 0.038, 0.008); d.updateMatrix();
+    head.setMatrixAt(i, d.matrix);
+    i++;
+  }
+  stalk.castShadow = head.castShadow = true;
+  crop.add(stalk, head);
+})();
+
+/* ---------- camera view cone ---------- */
+const cone = new THREE.Group(); mast.add(cone);
+(function () {
+  const camX = -(mm(camU) - W / 2), camY = boxY + H / 2 - mm(camV), camZ = boxZ - D / 2 - 0.008;
+  const dist = 0.75, tilt = THREE.MathUtils.degToRad(15);
+  const hw = dist * Math.tan(THREE.MathUtils.degToRad(33)), hh = hw * 0.75;
+  const apex = V(camX, camY, camZ);
+  const centre = V(camX, camY - Math.sin(tilt) * dist, camZ - Math.cos(tilt) * dist);
+  const up = V(0, Math.cos(tilt), -Math.sin(tilt)).multiplyScalar(hh);
+  const right = V(hw, 0, 0);
+  const c = [centre.clone().add(up).add(right), centre.clone().add(up).sub(right),
+             centre.clone().sub(up).sub(right), centre.clone().sub(up).add(right)];
+  const lines = [];
+  for (let i = 0; i < 4; i++) lines.push(apex, c[i], c[i], c[(i + 1) % 4]);
+  cone.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines), new THREE.LineBasicMaterial({ color: 0x0b74d1 })));
+  const tri = [];
+  for (let i = 0; i < 4; i++) tri.push(apex, c[i], c[(i + 1) % 4]);
+  const fg = new THREE.BufferGeometry().setFromPoints(tri);
+  cone.add(new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color: 0x49b1ff, transparent: true, opacity: 0.09, side: THREE.DoubleSide, depthWrite: false })));
+})();
+label("Main enclosure", encl, V(0, H / 2 + 0.03, 0), "outer");
+
+/* ---------- dimensions ---------- */
+const dims = new THREE.Group(); dims.visible = false; scene.add(dims);
+function dim(a, b, text) {
+  const m = new THREE.LineBasicMaterial({ color: 0xffb300 });
+  const dir = b.clone().sub(a).normalize();
+  const side = Math.abs(dir.y) > 0.7 ? V(0.025, 0, 0) : V(0, 0.025, 0);
+  const pts = [a, b, a.clone().add(side), a.clone().sub(side), b.clone().add(side), b.clone().sub(side)];
+  dims.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), m));
+  const o = new THREE.Object3D(); o.position.copy(a).add(b).multiplyScalar(0.5); dims.add(o);
+  label(text, o, V(0, 0, 0), "dim", "dim");
+}
+dim(V(0.52, 0, -0.1), V(0.52, poleTop, -0.1), SITE.pole_total - SITE.pole_buried + " mm above ground");
+dim(V(0.40, 0, -0.1), V(0.40, boxY, -0.1), "box centre " + (SITE.pole_total - SITE.pole_buried - SITE.box_below_top) + " mm");
+dim(V(0.52, -buried, -0.01), V(0.52, 0, -0.01), SITE.pole_buried + " mm buried");
+dim(V(sensX + 0.2, sensY, -0.01), V(sensX + 0.2, 0, -0.01), SITE.sensor_depth + " mm");
+dim(V(0.125, -0.56, -0.01), V(sensX - 0.1, -0.56, -0.01), "at least " + SITE.sensor_offset / 1000 + " m from concrete");
+
+/* ---------- state ---------- */
+let lidMode = "solid", explode = 0, explodeTarget = 0, longPole = false, lift = 0, flight = null, viewName = "field";
+const $ = id => document.getElementById(id);
+function setLid(mode) {
+  lidMode = mode;
+  lid.visible = mode !== "off";
+  const op = mode === "clear" ? 0.18 : 1;
+  lid.traverse(o => { if (o.isMesh && o.material === lidMat) { o.material.opacity = op; o.material.depthWrite = op === 1; o.castShadow = op === 1; } });
+  document.querySelectorAll("[data-lid]").forEach(b => b.classList.toggle("on", b.dataset.lid === mode));
+}
+function surroundings() {
+  const inside = viewName === "open" || viewName === "explode";
+  crop.visible = $("tCrop").checked && !inside;
+  cone.visible = $("tCone").checked && !inside;
+  screen.visible = !inside;
+}
+function views() {
+  const lift = longPole ? EXT : 0;
+  const bc = V(0, boxY + lift, boxZ);
+  return {
+    field:   { t: V(0.12, 0.52 + lift * 0.72, 0), p: V(1.75 + lift * 0.9, 1.35 + lift, -2.35 - lift * 1.35), lid: "solid", ex: 0 },
+    open:    { t: bc, p: bc.clone().add(V(0.10, 0.05, -0.46)), lid: "off", ex: 0 },
+    explode: { t: bc.clone().add(V(0, 0, -0.09)), p: bc.clone().add(V(0.62, 0.17, -0.40)), lid: "off", ex: 1 },
+    mast:    { t: V(-0.03, poleTop - 0.1 + lift, 0), p: V(0.85, poleTop + 0.45 + lift, -0.95), lid: "solid", ex: 0 },
+    soil:    { t: V(0.5, -0.12, 0), p: V(0.75, 0.5, -1.7), lid: "solid", ex: 0 },
+    back:    { t: V(0, 0.6 + lift * 0.6, 0), p: V(0.02, 1.0 + lift, -2.4), lid: "solid", ex: 0 }
+  };
+}
+function go(name, instant) {
+  viewName = name;
+  const v = views()[name];
+  const k = camera.aspect < 1.2 ? 1.2 / camera.aspect : 1;
+  const p = v.t.clone().add(v.p.clone().sub(v.t).multiplyScalar(k));
+  setLid(v.lid);
+  surroundings();
+  explodeTarget = v.ex; $("explode").value = v.ex * 100;
+  if (instant) { camera.position.copy(p); controls.target.copy(v.t); explode = v.ex; flight = null; }
+  else flight = { p, t: v.t.clone(), n: 0 };
+  document.querySelectorAll("[data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === name));
+}
+document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => go(b.dataset.view));
+document.querySelectorAll("[data-lid]").forEach(b => b.onclick = () => setLid(b.dataset.lid));
+$("explode").oninput = e => { explodeTarget = e.target.value / 100; if (explodeTarget > 0 && lidMode === "solid") setLid("off"); };
+$("tWires").onchange = e => { innerWires.visible = e.target.checked; };
+$("tDims").onchange = e => { dims.visible = e.target.checked; };
+$("tCrop").onchange = surroundings;
+$("tCone").onchange = surroundings;
+$("tSpin").onchange = e => { controls.autoRotate = e.target.checked; controls.autoRotateSpeed = 0.9; };
+$("tLong").onchange = e => { longPole = e.target.checked; extension.visible = longPole; go(viewName); };
+$("shot").onclick = () => {
+  const w = innerWidth, h = innerHeight, ratio = renderer.getPixelRatio();
+  renderer.setPixelRatio(1); renderer.setSize(w * 3, h * 3, false);
+  renderer.render(scene, camera);
+  const c = document.createElement("canvas"); c.width = w * 3; c.height = h * 3;
+  const g = c.getContext("2d");
+  const grad = g.createLinearGradient(0, 0, 0, c.height);
+  grad.addColorStop(0, "#8fbde8"); grad.addColorStop(0.55, "#d9ebfa"); grad.addColorStop(1, "#f3efe2");
+  g.fillStyle = grad; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(renderer.domElement, 0, 0, c.width, c.height);
+  renderer.setPixelRatio(ratio); renderer.setSize(w, h);
+  const a = document.createElement("a");
+  a.href = c.toDataURL("image/png"); a.download = "agrinode-" + viewName + ".png"; a.click();
+};
+
+/* ---------- picking ---------- */
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+let down = null, selected = null;
+renderer.domElement.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; flight = null; });
+renderer.domElement.addEventListener("pointerup", e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+  if (lidMode === "solid") return;
+  mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects(clickable, false)[0];
+  select(hit ? hit.object.userData.partId : null);
+});
+const match = {
+  esp: /ESP32|Board /, mgr: /Solar Manager/, ina1: /INA219 #1/, ina2: /INA219 #2/, max: /MAX17048/, aht: /AHT20/,
+  rtc: /SD3031/, hub: /Hub/, rs485: /Converter|RS485/, xl: /XL6009/, sw: /Q1|5 V bus/, cells: /Holder|pack/i,
+  fuse: /fuse|Fused/i, cam: /Camera/, gnss: /GNSS/, lte: /LTE/
+};
+function select(id) {
+  selected = id;
+  for (const w of wireList) {
+    const on = !id || w.userData.parts.includes(id);
+    w.material.transparent = !on; w.material.opacity = on ? 1 : 0.08;
+  }
+  const info = $("info");
+  if (!id) { info.style.display = "none"; return; }
+  const p = DATA.parts.find(q => q.id === id);
+  info.querySelector("h3").textContent = p.name;
+  info.querySelector("p").textContent = p.note + (p.src === "assumed" ? " (Size here is assumed.)" : "");
+  const t = info.querySelector("table");
+  t.innerHTML = "";
+  for (const c of DATA.conns) {
+    if (!match[id] || !(match[id].test(c.a) || match[id].test(c.b))) continue;
+    const tr = t.insertRow();
+    tr.insertCell().textContent = c.id;
+    tr.insertCell().textContent = c.a + "  →  " + c.b;
+  }
+  info.style.display = "block";
+}
+$("close").onclick = () => select(null);
+
+/* ---------- loop ---------- */
+const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+function updateLabels() {
+  const show = $("tLabels").checked;
+  const dist = camera.position.distanceTo(encl.getWorldPosition(tmp2));
+  const inside = lidMode === "off" || lidMode === "clear";
+  const used = [];
+  for (const l of labels) {
+    let visible = l.group === "dim" ? dims.visible : show;
+    if (l.group === "inner") visible = visible && inside && dist < 0.95;
+    if (l.group === "outer") visible = visible && dist > 0.8;
+    if (visible) {
+      l.obj.getWorldPosition(tmp); tmp.add(l.offset); tmp.project(camera);
+      visible = tmp.z < 1 && Math.abs(tmp.x) < 1.05 && Math.abs(tmp.y) < 1.05;
+    }
+    if (visible) {
+      const x = (tmp.x + 1) / 2 * innerWidth;
+      let y = (1 - tmp.y) / 2 * innerHeight;
+      for (let k = 0; k < 8 && used.some(u => Math.abs(u[0] - x) < 84 && Math.abs(u[1] - y) < 17); k++) y -= 18;
+      used.push([x, y]);
+      l.el.style.left = x + "px"; l.el.style.top = (y - 7) + "px";
+    }
+    l.el.style.display = visible ? "block" : "none";
+  }
+}
+function frame() {
+  const liftGoal = longPole ? EXT : 0;
+  if (Math.abs(liftGoal - lift) > 0.0005) {
+    lift += (liftGoal - lift) * 0.12;
+    if (Math.abs(liftGoal - lift) <= 0.0005) lift = liftGoal;
+    mast.position.y = lift;
+    drawUpperCable(lift);
+  }
+  explode += (explodeTarget - explode) * 0.1;
+  for (const id in partGroups) {
+    const g = partGroups[id];
+    const base = id === "gnss" ? mm(35) - D / 2 : g.userData.home.z;
+    g.position.z = base + g.userData.lift * explode * 1.35;
+  }
+  lid.position.z = explode * 0.3;
+  const wiresOn = $("tWires").checked;
+  innerWires.visible = wiresOn && explode < 0.15;
+  if (flight) {
+    camera.position.lerp(flight.p, 0.09); controls.target.lerp(flight.t, 0.09);
+    if (++flight.n > 70) flight = null;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  updateLabels();
+  requestAnimationFrame(frame);
+}
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+const start = new URLSearchParams(location.search).get("view");
+go(views()[start] ? start : "field", true);
+frame();
+})();
+</script>
+</body>
+</html>

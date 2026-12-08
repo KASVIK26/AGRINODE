@@ -9,3 +9,6 @@ build/
 *.bin
 *.elf
 *.map
+
+# dashboard settings, written by backend/web-config.sh
+web/config.js

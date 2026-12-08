@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AGRINODE panel mount, 3D</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: "Segoe UI", Roboto, Arial, sans-serif; }
+  body { background: linear-gradient(#8fbde8 0%, #d9ebfa 55%, #f3efe2 100%); color: #eaf1fb; }
+  canvas { display: block; }
+  .panel { position: fixed; background: rgba(12, 24, 44, .90); border: 1px solid rgba(255,255,255,.12);
+           border-radius: 12px; padding: 12px; backdrop-filter: blur(6px); }
+  #bar { left: 12px; top: 12px; width: 250px; max-height: calc(100% - 24px); overflow: auto; }
+  h1 { font-size: 16px; margin: 0 0 2px; letter-spacing: .4px; }
+  .sub { font-size: 11px; color: #9fb3cf; margin-bottom: 8px; }
+  h2 { font-size: 11px; text-transform: uppercase; color: #8fa6c6; margin: 12px 0 6px; letter-spacing: 1px; }
+  button { width: 100%; text-align: left; margin: 2px 0; padding: 6px 10px; border-radius: 8px; border: 1px solid #2b405f;
+           background: #172b4a; color: #eaf1fb; font-size: 12.5px; cursor: pointer; }
+  button:hover { background: #21406b; }
+  button.on { background: #2f6fd0; border-color: #6fa4f0; }
+  label { display: flex; gap: 7px; align-items: center; font-size: 12.5px; margin: 5px 0; cursor: pointer; }
+  input[type=range] { width: 100%; }
+  .row { display: flex; gap: 4px; } .row button { text-align: center; padding: 6px 4px; }
+  .item { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .item i { width: 11px; height: 11px; border-radius: 3px; flex: none; border: 1px solid rgba(255,255,255,.4); }
+  .item span { opacity: .65; margin-left: auto; font-size: 11px; }
+  #info { right: 12px; top: 12px; width: 310px; max-height: calc(100% - 24px); overflow: auto; display: none; }
+  #info h3 { margin: 0 24px 6px 0; font-size: 14.5px; }
+  #info p { font-size: 12.5px; color: #c7d6ec; margin: 4px 0 8px; }
+  #info table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  #info td { border-top: 1px solid #2b405f; padding: 4px 3px; vertical-align: top; }
+  #info td:first-child { color: #8fa6c6; width: 76px; }
+  #close { position: absolute; right: 8px; top: 8px; width: auto; padding: 1px 8px; }
+  #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .lb { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; font-size: 11px; font-weight: 600;
+        padding: 2px 7px; border-radius: 6px; background: rgba(12,24,44,.88); color: #fff; }
+  .lb.dim { background: #ffd54a; color: #1b1b1b; }
+  .lb.gnd { background: rgba(255,255,255,.7); color: #27364f; }
+  #err { position: fixed; inset: 30% 20%; display: none; color: #10233f; font-size: 15px; text-align: center; }
+  #note { position: fixed; right: 12px; bottom: 10px; font-size: 11px; color: #27364f; background: rgba(255,255,255,.78);
+          padding: 4px 8px; border-radius: 6px; max-width: 440px; }
+  @media (max-width: 700px) { #bar { width: 170px; } #info { width: 230px; } #note { display: none; } }
+</style>
+</head>
+<body>
+<div id="labels"></div>
+<div id="bar" class="panel">
+  <h1>AGRINODE panel mount</h1>
+  <div class="sub">DIY build, fixed 35&deg;. Design only, not built.</div>
+  <h2>Views</h2>
+  <button data-view="whole">Whole station</button>
+  <button data-view="side">Side view (35&deg; triangle)</button>
+  <button data-view="head">Pole head, close up</button>
+  <button data-view="north">North side (box and VEML)</button>
+  <button data-view="back">Behind the panel</button>
+  <h2>Show</h2>
+  <label><input type="checkbox" id="tLabels" checked> Names</label>
+  <label><input type="checkbox" id="tDims"> Sizes and angles</label>
+  <label><input type="checkbox" id="tColor" checked> Colour each part</label>
+  <label><input type="checkbox" id="tSpin"> Slow turntable</label>
+  <h2>Panel</h2>
+  <div class="row"><button data-pan="solid" class="on">Solid</button><button data-pan="clear">Glass</button><button data-pan="off">Hidden</button></div>
+  <h2>Spread parts</h2>
+  <input type="range" id="explode" min="0" max="100" value="0">
+  <h2>Parts to cut (click)</h2>
+  <div id="list"></div>
+  <h2>Picture</h2>
+  <button id="shot">Save picture (PNG)</button>
+</div>
+<div id="info" class="panel"><button id="close">x</button><h3></h3><p></p><table></table></div>
+<div id="note">Drag to turn, scroll to zoom, right-drag to move, click a part. 1 in pipe assumed. Sizes from a photo and paper geometry: measure before cutting.</div>
+<div id="err">The 3D library did not load. Connect to the internet and reload this page.</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(function () {
+"use strict";
+if (!window.THREE || !THREE.OrbitControls) { document.getElementById("err").style.display = "block"; return; }
+
+/* ------------------------------------------------------------------ data */
+// World axes (mm): x = east, y = up, z = south. Pole axis is x=0, z=0. y=0 is the top of the pipe.
+const TILT = 35, D2R = Math.PI / 180;
+const R = 16.85;                 // 1 in pipe, outer radius
+const GROUND = -1067;            // 3.5 ft of pipe above ground
+const PLATE_S = R + 3 + 5;       // south face of the head plate (rubber 3 + plate 5) = 24.85
+const PX = 54.85;                // z of pivot P (30 mm out from the plate face)
+const Py = 60, Qy = -190;        // pivot P height, strut foot Q height
+const P = new THREE.Vector3(0, Py, PX);
+const sinT = Math.sin(TILT * D2R), cosT = Math.cos(TILT * D2R);
+const Q = new THREE.Vector3(0, Qy, PX);
+const S = new THREE.Vector3(0, Py - 350 * sinT, PX + 350 * cosT);
+
+const PART = {
+  p1: { n: "1  Cross bars (2)", c: 0xf4a259, role: "Panel to spine",
+    t: "Two short flat bars that bolt to the panel's slots and carry the spine.",
+    r: [["Material", "Aluminium flat 25 x 3"], ["Cut", "250 mm, qty 2"],
+        ["Holes", "2 ovals 5.5 x 8 at +/-71 mm (panel slots). 2 x 5.5 at +/-8 mm (spine)"],
+        ["Fixing", "SS M5 x 16, nyloc. Penny washer (OD 20) under the lip, a plain M5 washer falls into the slot"],
+        ["Check", "Gap between bar and the panel's back sheet: if under ~6 mm use countersunk screws at the spine joints"]] },
+  p2: { n: "2  Spine", c: 0x4ea3ff, role: "Runs up the slope",
+    t: "Angle section along the middle of the panel. Flange A lies on the cross bars; flange B stands up behind and carries the pivot and the strut pin.",
+    r: [["Material", "Aluminium angle 40 x 40 x 3"], ["Cut", "410 mm, qty 1"],
+        ["Flange A", "4 x 5.5: two at 57 mm and two at 377 mm from the high end, +/-8 mm either side of centre"],
+        ["Flange B", "6.5 mm at 12 mm from the high end (P) and at 362 mm (S), 20 mm from its free edge"],
+        ["Clearance", "~35 mm to the panel junction box"]] },
+  p3: { n: "3  Strut", c: 0x5fd38d, role: "Sets 35 degrees",
+    t: "Nearly level link from the spine's low end to the plate. With the pivot it forms a rigid triangle, so the angle cannot change.",
+    r: [["Material", "Aluminium flat 25 x 3"], ["Cut", "320 mm, qty 1"],
+        ["Holes", "2 x 6.5, 14.5 mm from each end, 291 mm centre to centre"],
+        ["Fit", "Check 35 deg +/-2 with a phone on the glass. If off, file one hole into a short slot"]] },
+  p4: { n: "4  Ears (2)", c: 0xe76fb1, role: "Pivot and strut foot",
+    t: "Short angle pieces on the plate's south face. Ear 1 holds the pivot P, ear 2 the strut foot Q. Ear 2 sits 3 mm west of ear 1 so the strut and spine flange line up.",
+    r: [["Material", "Aluminium angle 40 x 40 x 3"], ["Cut", "40 mm, axis vertical, qty 2"],
+        ["Mount flange", "2 x 5.5 countersunk, 20 mm apart (screws from the pipe side, nuts on the ear)"],
+        ["Standing flange", "6.5 mm hole, 30 mm out from the plate face, centred"]] },
+  p5: { n: "5  Head plate", c: 0xb79cff, role: "Clamped to the pole",
+    t: "Flat plate on the pole's south face, 150 mm above the pipe top to 230 mm below it. Two U-bolts clamp it; rubber sits between plate and pipe.",
+    r: [["Material", "Aluminium flat 63 x 5"], ["Cut", "380 mm, qty 1"],
+        ["U-bolts", "4 x 8.5 at 180 and 280 mm from the top, +/- half the U-bolt leg spacing"],
+        ["Ears", "2 csk 5.5 at 80 and 100 mm from the top; 2 csk 5.5 at 330 and 350 mm"],
+        ["VEML shelf", "2 x 5.5 at 25 mm from the top, +/-20 mm"],
+        ["Width", "U-bolt leg spacing + ~25 mm"]] },
+  p6: { n: "6  VEML shelf", c: 0xffd54a, role: "Holds the light sensor",
+    t: "Angle with its vertical flange on the plate's north face above the pipe top. The VEML box lies level on the horizontal flange, so it reads horizontal light and never shades the panel.",
+    r: [["Material", "Aluminium angle 40 x 40 x 3"], ["Cut", "120 mm, axis east-west, qty 1"],
+        ["Holes", "Vertical flange 2 x 5.5; horizontal flange: mark M3 ear holes from the real box"]] },
+  p7: { n: "7  Box bar", c: 0x4fd0d0, role: "Carries the main enclosure",
+    t: "Backing bar on the pole's north face. Box ears bolt to it with countersunk M4 screws from the back; the two U-bolts sit above and below the box.",
+    r: [["Material", "Aluminium flat 63 x 5"], ["Cut", "400 mm, qty 1"],
+        ["U-bolts", "4 x 8.5, 20 mm in from each end"],
+        ["Box ears", "2 countersunk M4 from the back. Mark from the real box: ear spacing is not published"]] },
+  p8: { n: "8  Rubber strips", c: 0x2a2a2a, role: "Plate to pipe",
+    t: "3 mm EPDM or neoprene between each plate and the pipe, pierced for the U-bolts. Stops galvanic contact and slipping.",
+    r: [["Cut", "63 x 230 mm (head plate) and 63 x 400 mm (box bar)"]] },
+  ub: { n: "U-bolts (4)", c: 0xb8bec4, role: "M8, sized to the pipe", t: "Two clamp the head plate from the north, two clamp the box bar from the south side of the pipe.",
+    r: [["Size", "M8, for the real pipe OD (leg spacing about OD + 4 mm)"], ["Finish", "Stainless or galvanised"]] },
+  pin: { n: "M6 pins (3)", c: 0xb8bec4, role: "Pivot P, strut S and Q", t: "SS304 M6 x 20 with nyloc nuts. Single-shear, east-west axis. Tighten fully once the angle is set.",
+    r: [["Stack W to E", "P: ear 1, spine flange. S: strut, spine flange. Q: ear 2, strut"]] },
+  panel: { n: "WAAREE WS-10/12V panel", c: 0x1b3f8f, role: "10 W, 300 x 350 mm",
+    t: "Faces south at 35 degrees. Voc 21.07 V, Vmp 17.03 V, 1.35 kg. Four slots on the two 300 mm sides (~12 x 6 mm, ~140 mm apart, rows ~320 mm apart).",
+    r: [["Slots", "M5, not M6"], ["Cable", "Leaves the junction box on the back"]] },
+  jb: { n: "Panel junction box", c: 0x222222, role: "On the panel back", t: "About 50 x 50 mm, halfway along, to one side of the middle line. Measure its height on the real panel.", r: [] },
+  pole: { n: "GI pipe", c: 0xb9c2c9, role: "5 ft, 1.5 ft buried", t: "1 in pipe assumed (OD 33.7 mm). The pin positions do not depend on the diameter; plate width and U-bolts do.",
+    r: [["Above ground", "1067 mm (3.5 ft)"], ["Buried", "457 mm (1.5 ft)"], ["Open", "Pipe outer diameter still unknown"]] },
+  box: { n: "Main enclosure", c: 0xe8e8e2, role: "Robu IP65 ABS, 240 x 120 x 75", t: "On the north face, glands on the bottom, camera window on the lid facing north. Inside layout: see agrinode-3d.html.",
+    r: [["Outer size", "240 x 120 x 75 mm"], ["Ears", "At the two ends: spacing to measure"], ["Glands", "4 x PG9 on the bottom: panel, soil, BME280, VEML7700 (24 mm pitch is tight)"]] },
+  veml: { n: "VEML7700 enclosure", c: 0x333333, role: "Probots IP65, clear lid", t: "75 x 50 x 30 mm, mounting ears, no glands included. Level on the shelf.",
+    r: [["Ears", "M3, spacing to measure"], ["Reads", "Horizontal light, sensor-reported (not calibrated lux)"]] },
+  bolt: { n: "Fasteners", c: 0xb8bec4, role: "SS304", t: "M5 x 16 bolts with nyloc nuts, M5 penny washers under the lip, countersunk M5 for the ears, M4 for the box ears, M3 for the VEML box.", r: [] }
+};
+
+/* -------------------------------------------------------------- renderer */
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, 1, 20, 30000);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.499 + 0.35;
+
+scene.add(new THREE.HemisphereLight(0xdcecff, 0x8a8f72, 0.85));
+const sun = new THREE.DirectionalLight(0xffffff, 0.95);
+sun.position.set(700, 1100, 900);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -900, right: 900, top: 900, bottom: -900, near: 100, far: 4000 });
+sun.shadow.bias = -0.0006;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xdfe8ff, 0.55);       // from the north and below, so the back of the panel is readable
+fill.position.set(-600, 200, -900); scene.add(fill);
+const fill2 = new THREE.DirectionalLight(0xffffff, 0.3);
+fill2.position.set(-500, -300, 700); scene.add(fill2);
+
+const ground = new THREE.Mesh(new THREE.CircleGeometry(3500, 64),
+  new THREE.MeshStandardMaterial({ color: 0x9fae7c, roughness: 1, transparent: true, opacity: 0.62 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = GROUND; ground.receiveShadow = true; scene.add(ground);
+
+/* ---------------------------------------------------------------- helpers */
+const MATS = {};       // part id -> materials (for colouring and highlight)
+const GROUPS = {};     // part id -> group (for spreading)
+const LABELS = [];     // {el, obj, dim}
+const labelBox = document.getElementById("labels");
+
+function pmat(id, real, metal) {
+  const m = new THREE.MeshStandardMaterial({ color: real, metalness: metal === undefined ? 0.55 : metal, roughness: 0.45 });
+  m.userData = { real: real, code: PART[id] ? PART[id].c : real };
+  (MATS[id] = MATS[id] || []).push(m);
+  return m;
+}
+function group(id, spread) {
+  const g = new THREE.Group(); g.userData = { id: id, spread: spread || new THREE.Vector3() };
+  scene.add(g); GROUPS[id] = g; return g;
+}
+function mesh(geo, mat, parent, x, y, z, id) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z);
+  m.castShadow = true; m.receiveShadow = true; m.userData.part = id; parent.add(m); return m;
+}
+function box(w, h, d, mat, parent, x, y, z, id) { return mesh(new THREE.BoxGeometry(w, h, d), mat, parent, x, y, z, id); }
+function cyl(r, len, mat, parent, x, y, z, axis, id, seg) {
+  const m = mesh(new THREE.CylinderGeometry(r, r, len, seg || 24), mat, parent, x, y, z, id);
+  if (axis === "x") m.rotation.z = Math.PI / 2; if (axis === "z") m.rotation.x = Math.PI / 2; return m;
+}
+function tilted(parent) {            // local X east, Y = panel front normal, Z = down the slope (towards the low end)
+  const t = new THREE.Group(); t.position.copy(P); t.rotation.x = TILT * D2R; parent.add(t); return t;
+}
+function anchor(parent, x, y, z, text, cls) {
+  const o = new THREE.Object3D(); o.position.set(x, y, z); parent.add(o);
+  const el = document.createElement("div"); el.className = "lb" + (cls ? " " + cls : ""); el.textContent = text;
+  labelBox.appendChild(el); LABELS.push({ el: el, obj: o, dim: cls === "dim", gnd: cls === "gnd" }); return o;
+}
+function hexBolt(parent, id, x, y, z, axis, r, h, mat) { return cyl(r, h, mat, parent, x, y, z, axis, id, 6); }
+
+const steel = () => pmat("bolt", 0xaeb4ba, 0.85);
+
+/* ------------------------------------------------------------------- pole */
+{
+  const g = group("pole");
+  const m = pmat("pole", 0xb9c2c9, 0.5);
+  cyl(R, 1524, m, g, 0, -762, 0, "y", "pole", 40);
+  cyl(R + 1.5, 6, pmat("pole", 0x2b2f33, 0.2), g, 0, 3, 0, "y", "pole", 40);     // end cap
+  anchor(g, 0, -600, 0, "5 ft GI pipe");
+  // concrete collar hint is left out on purpose: see design.md
+}
+
+/* ------------------------------------------------------------ head plate */
+{
+  const g = group("p5", new THREE.Vector3(0, 0, 60));
+  box(63, 380, 5, pmat("p5", 0xcfd3d8), g, 0, -40, R + 3 + 2.5, "p5");
+  anchor(g, 0, 150, R + 3 + 2.5, "Head plate");
+}
+{
+  const g = group("p8", new THREE.Vector3(0, 0, 30));
+  const rub = pmat("p8", 0x1d1d1d, 0.1);
+  box(63, 230, 3, rub, g, 0, -115, R + 1.5, "p8");
+  box(63, 400, 3, rub, g, 0, -500, -(R + 1.5), "p8");
+}
+
+/* ----------------------------------------------------------------- ears */
+{
+  const g = group("p4", new THREE.Vector3(-70, 0, 70)), gb = group("bolt", new THREE.Vector3(-70, 0, 120));
+  const m = pmat("p4", 0xcfd3d8);
+  [[Py, 0], [Qy, -3]].forEach(function (e) {
+    const y = e[0], dx = e[1];
+    box(40, 40, 3, m, g, dx, y, PLATE_S + 1.5, "p4");                       // mounting flange
+    box(3, 40, 40, m, g, dx - 18.5, y, PLATE_S + 20, "p4");                 // standing flange
+    [-10, 10].forEach(function (o) { hexBolt(gb, "bolt", dx, y + o, PLATE_S + 3 + 2.2, "z", 4.6, 4.4, steel()); });
+  });
+}
+
+/* ---------------------------------------------------------------- U-bolts */
+function ubolt(g, y, s, zFace, id) {
+  const a = R + 4, zOut = zFace + 14, pts = [];
+  for (let i = 0; i <= 6; i++) pts.push(new THREE.Vector3(a, y, s * (zOut - i * zOut / 6)));
+  for (let k = 1; k <= 24; k++) { const th = Math.PI * k / 24; pts.push(new THREE.Vector3(a * Math.cos(th), y, -s * a * Math.sin(th))); }
+  for (let i = 1; i <= 6; i++) pts.push(new THREE.Vector3(-a, y, s * (i * zOut / 6)));
+  const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, "centripetal"), 160, 4, 8, false);
+  const m = steel(); mesh(geo, m, g, 0, 0, 0, id);
+  [a, -a].forEach(function (x) {
+    cyl(9, 1.6, steel(), g, x, y, s * (zFace + 0.8), "z", id, 20);
+    hexBolt(g, id, x, y, s * (zFace + 1.6 + 3.3), "z", 7.2, 6.6, steel());
+  });
+}
+{
+  const g = group("ub", new THREE.Vector3(0, 0, 150));
+  ubolt(g, -30, 1, PLATE_S, "ub"); ubolt(g, -130, 1, PLATE_S, "ub");
+  ubolt(g, -320, -1, PLATE_S, "ub"); ubolt(g, -680, -1, PLATE_S, "ub");
+}
+
+/* ------------------------------------------------------------------ strut */
+{
+  const g = group("p3", new THREE.Vector3(-110, 0, 40));
+  const len = 320, mid = Q.clone().add(S).multiplyScalar(0.5);
+  const m = box(3, 25, len, pmat("p3", 0xcfd3d8), g, -18.5, mid.y, mid.z, "p3");
+  m.lookAt(new THREE.Vector3(-18.5, S.y, S.z));
+  anchor(g, -18.5, mid.y - 22, mid.z, "Strut");
+}
+
+/* ----------------------------------------------------------------- pins */
+{
+  const g = group("pin", new THREE.Vector3(-120, 0, 0));
+  [[P, -23, -14], [S, -23, -14], [Q, -26, -17]].forEach(function (e) {
+    const p = e[0], h = e[1], n = e[2];
+    cyl(3, 18, steel(), g, (h + n) / 2, p.y, p.z, "x", "pin", 12);
+    hexBolt(g, "pin", h - 1.8, p.y, p.z, "x", 5.8, 3.6, steel());
+    hexBolt(g, "pin", n + 3, p.y, p.z, "x", 5.8, 6, steel());
+  });
+  anchor(g, -30, Py + 12, PX, "Pivot P");
+  anchor(g, -30, S.y - 12, S.z, "Pin S");
+  anchor(g, -33, Qy - 12, PX, "Pin Q");
+}
+
+/* ------------------------------------------------------------------ spine */
+{
+  const g = group("p2", new THREE.Vector3(0, 0, 0)); g.userData.spreadV = -110;
+  const t = tilted(g), m = pmat("p2", 0xcfd3d8);
+  box(40, 3, 410, m, t, 3, 21.5, 193, "p2");        // flange A
+  box(3, 43, 410, m, t, -15.5, 1.5, 193, "p2");     // flange B
+  anchor(t, -15.5, -24, 60, "Spine");
+}
+
+/* ------------------------------------------------------------ cross bars */
+{
+  const g = group("p1"); g.userData.spreadV = 55;
+  const t = tilted(g), m = pmat("p1", 0xcfd3d8), gb = group("bolt2"); gb.userData.spreadV = 55;
+  const tb = tilted(gb);
+  [45, 365].forEach(function (u) {
+    box(250, 3, 25, m, t, 3, 24.5, u, "p1");
+    [-71, 71].forEach(function (dx) { hexBolt(tb, "bolt", 3 + dx, 21, u, "y", 4.6, 4, steel()); });
+    [-8, 8].forEach(function (dx) { hexBolt(tb, "bolt", 3 + dx, 15.5, u, "y", 4.6, 4, steel()); });
+  });
+  anchor(t, 3 + 95, 24.5, 45, "Cross bar");
+}
+
+/* ------------------------------------------------------------------ panel */
+const panelMats = [];
+{
+  const g = group("panel"); g.userData.spreadV = 130;
+  const t = tilted(g);
+  const frame = pmat("panel", 0xc9ced3, 0.7), back = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.7 });
+  const slot = new THREE.MeshStandardMaterial({ color: 0x14181c, roughness: 0.9 });
+  const c = document.createElement("canvas"); c.width = c.height = 512; const x = c.getContext("2d");
+  x.fillStyle = "#0a1a40"; x.fillRect(0, 0, 512, 512);
+  const n = 6, gp = 7, w = (512 - gp * (n + 1)) / n;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const gr = x.createLinearGradient(0, 0, w, w); gr.addColorStop(0, "#27549f"); gr.addColorStop(1, "#173878");
+    x.fillStyle = gr; x.fillRect(gp + i * (w + gp), gp + j * (w + gp), w, w);
+  }
+  const tex = new THREE.CanvasTexture(c); tex.anisotropy = 4;
+  const glass = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.22, metalness: 0.25 });
+  panelMats.push(frame, back, glass);
+  const cx = 3, u0 = 30, vb = 26;
+  box(300, 25, 20, frame, t, cx, vb + 12.5, u0 + 10, "panel");
+  box(300, 25, 20, frame, t, cx, vb + 12.5, u0 + 340, "panel");
+  box(20, 25, 310, frame, t, cx - 140, vb + 12.5, u0 + 175, "panel");
+  box(20, 25, 310, frame, t, cx + 140, vb + 12.5, u0 + 175, "panel");
+  box(262, 1, 310, back, t, cx, vb + 4, u0 + 175, "panel");
+  const cells = mesh(new THREE.PlaneGeometry(262, 310), glass, t, cx, vb + 24.5, u0 + 175, "panel");
+  cells.rotation.x = -Math.PI / 2;
+  [45, 365].forEach(function (u) { [-71, 71].forEach(function (dx) { box(12, 0.6, 6, slot, t, cx + dx, vb + 0.4, u, "panel"); }); });
+  const jb = pmat("jb", 0x1c1c1c, 0.1); panelMats.push(jb);
+  box(50, 15, 50, jb, t, cx + 80, vb - 7.5, 209, "jb");
+  anchor(t, cx + 80, 6, 209, "Junction box");
+  anchor(t, cx - 60, vb + 28, u0 + 60, "10 W panel, faces south");
+  anchor(t, cx - 71, vb + 5, 45, "Slot", "");
+}
+
+/* ------------------------------------------------------------- VEML shelf */
+{
+  const g = group("p6", new THREE.Vector3(0, 60, 0)), gv = group("veml", new THREE.Vector3(0, 130, 0));
+  const m = pmat("p6", 0xcfd3d8);
+  box(120, 40, 3, m, g, 0, 125, R + 1.5, "p6");
+  box(120, 3, 40, m, g, 0, 106.5, R - 20, "p6");
+  const base = pmat("veml", 0x1a1a1a, 0.1);
+  const lid = new THREE.MeshPhysicalMaterial({ color: 0xcfe8ee, transparent: true, opacity: 0.38, roughness: 0.1, metalness: 0 });
+  const bz = R - 25;
+  box(75, 22, 50, base, gv, 0, 108 + 11, bz, "veml");
+  box(75, 8, 50, lid, gv, 0, 108 + 26, bz, "veml");
+  box(18, 2, 18, new THREE.MeshStandardMaterial({ color: 0x6a2fa0 }), gv, 0, 108 + 23.2, bz, "veml");
+  [-1, 1].forEach(function (s) { box(14, 3, 14, base, gv, s * 44.5, 109.5, bz, "veml"); });
+  anchor(gv, 0, 108 + 32, bz, "VEML7700 box, level");
+  anchor(g, 0, 150, R + 1.5, "VEML shelf");
+}
+
+/* ---------------------------------------------------------- main enclosure */
+{
+  const gb = group("p7", new THREE.Vector3(0, 0, -50)), gx = group("box", new THREE.Vector3(0, 0, -150));
+  box(63, 400, 5, pmat("p7", 0xcfd3d8), gb, 0, -500, -(R + 3 + 2.5), "p7");
+  anchor(gb, 0, -300, -(R + 3 + 2.5), "Box bar");
+  const abs = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.6, metalness: 0 });
+  abs.userData = { real: 0xe8e8e2, code: 0xe8e8e2 }; (MATS.box = MATS.box || []).push(abs);
+  const zb = -PLATE_S;                             // back of the box
+  box(120, 240, 55, abs, gx, 0, -500, zb - 27.5, "box");
+  const lid = new THREE.MeshStandardMaterial({ color: 0xf1f1ec, roughness: 0.55 });
+  box(120, 240, 20, lid, gx, 0, -500, zb - 65, "box");
+  [-1, 1].forEach(function (sy) {
+    box(25, 15, 3, abs, gx, 0, -500 + sy * 127.5, zb - 1.5, "box");
+    hexBolt(gx, "bolt", 0, -500 + sy * 127.5, zb - 3 - 2.2, "z", 4.6, 4.4, steel());
+    [-1, 1].forEach(function (sx) { cyl(3.5, 3, new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.8, roughness: 0.4 }), gx, sx * 50, -500 + sy * 105, zb - 76.5, "z", "box", 12); });
+  });
+  cyl(14, 3, new THREE.MeshStandardMaterial({ color: 0x0b0e12, metalness: 0.6, roughness: 0.15 }), gx, 0, -430, zb - 76.5, "z", "box", 28);
+  const names = ["panel", "soil", "BME280", "VEML"], gm = new THREE.MeshStandardMaterial({ color: 0x1d1d1d, roughness: 0.7 });
+  [-36, -12, 12, 36].forEach(function (x, i) {
+    cyl(7.5, 12, gm, gx, x, -620 - 6, zb - 37.5, "y", "box", 16);
+    cyl(2.8, 130, gm, gx, x, -620 - 12 - 65, zb - 37.5, "y", "box", 10);
+  });
+  anchor(gx, 0, -380, zb - 40, "Main enclosure 240 x 120 x 75");
+  anchor(gx, 0, -430, zb - 85, "Camera window (faces north)");
+  anchor(gx, 0, -625, zb - 37.5, "4 glands on the bottom");
+}
+
+/* --------------------------------------------------------------- ground text */
+{
+  const g = new THREE.Group(); scene.add(g);
+  anchor(g, 0, GROUND + 4, -520, "NORTH", "gnd");
+  anchor(g, 0, GROUND + 4, 640, "SOUTH (panel faces here)", "gnd");
+  anchor(g, 0, GROUND + 4, 0, "ground", "gnd");
+}
+
+/* -------------------------------------------------------------- dimensions */
+const dimGroup = new THREE.Group(); scene.add(dimGroup);
+{
+  const lm = new THREE.LineBasicMaterial({ color: 0xffd54a, depthTest: false, transparent: true });
+  function line(a, b) {
+    const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), lm); l.renderOrder = 999; dimGroup.add(l);
+  }
+  function dimText(p, text) { anchor(dimGroup, p.x, p.y, p.z, text, "dim"); }
+  const X = -38;
+  const p = function (y, z) { return new THREE.Vector3(X, y, z); };
+  line(p(Py, PX), p(Qy, PX)); dimText(p((Py + Qy) / 2, PX - 6), "P to Q 250");
+  line(p(Py, PX), p(S.y, S.z)); dimText(p((Py + S.y) / 2 + 18, (PX + S.z) / 2 - 12), "P to S 350");
+  line(p(Qy, PX), p(S.y, S.z)); dimText(p((Qy + S.y) / 2 - 16, (PX + S.z) / 2), "strut 291");
+  const arc = []; for (let a = 0; a <= 35.01; a += 2.5) arc.push(p(Py - 120 * Math.sin(a * D2R), PX + 120 * Math.cos(a * D2R)));
+  for (let i = 0; i < arc.length - 1; i++) line(arc[i], arc[i + 1]);
+  line(p(Py, PX), p(Py, PX + 130));
+  dimText(p(Py - 40, PX + 150), "35 deg");
+  line(new THREE.Vector3(120, GROUND, 0), new THREE.Vector3(120, 0, 0)); dimText(new THREE.Vector3(120, GROUND / 2, 0), "1067 above ground");
+  line(new THREE.Vector3(70, 150, 0), new THREE.Vector3(70, -230, 0)); dimText(new THREE.Vector3(70, -240, 0), "plate 380");
+  // panel size, in the tilted frame
+  const tf = new THREE.Group(); tf.position.copy(P); tf.rotation.x = TILT * D2R; dimGroup.add(tf);
+  const pl = new THREE.LineBasicMaterial({ color: 0xffd54a, depthTest: false, transparent: true });
+  const l1 = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(175, 55, 30), new THREE.Vector3(175, 55, 380)]), pl);
+  const l2 = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-147, 55, 398), new THREE.Vector3(153, 55, 398)]), pl);
+  l1.renderOrder = l2.renderOrder = 999; tf.add(l1); tf.add(l2);
+  anchor(tf, 175, 62, 205, "350", "dim"); anchor(tf, 3, 62, 400, "300", "dim");
+  dimGroup.visible = false;
+}
+
+/* ------------------------------------------------------------------ list */
+const listEl = document.getElementById("list");
+["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"].forEach(function (id) {
+  const b = document.createElement("button"); b.className = "item"; b.dataset.id = id;
+  b.innerHTML = '<i style="background:#' + PART[id].c.toString(16).padStart(6, "0") + '"></i>' + PART[id].n + "<span>" + PART[id].role + "</span>";
+  b.addEventListener("click", function () { select(selected === id ? null : id); });
+  listEl.appendChild(b);
+});
+
+/* ---------------------------------------------------------- colour / info */
+let selected = null;
+function recolor() {
+  const code = document.getElementById("tColor").checked;
+  Object.keys(MATS).forEach(function (id) {
+    MATS[id].forEach(function (m) {
+      if (!m.userData) return;
+      const keep = ["pole", "bolt", "ub", "pin", "panel", "jb", "box", "veml"].indexOf(id) >= 0;
+      m.color.setHex(code && !keep ? m.userData.code : m.userData.real);
+      m.emissive.setHex(id === selected ? 0x445566 : 0x000000);
+    });
+  });
+}
+function select(id) {
+  selected = id; recolor();
+  document.querySelectorAll("#list button").forEach(function (b) { b.classList.toggle("on", b.dataset.id === id); });
+  const box = document.getElementById("info");
+  if (!id) { box.style.display = "none"; return; }
+  const d = PART[id]; if (!d) { box.style.display = "none"; return; }
+  box.querySelector("h3").textContent = d.n;
+  box.querySelector("p").textContent = d.t;
+  box.querySelector("table").innerHTML = d.r.map(function (r) { return "<tr><td>" + r[0] + "</td><td>" + r[1] + "</td></tr>"; }).join("");
+  box.style.display = "block";
+}
+document.getElementById("close").addEventListener("click", function () { select(null); });
+document.getElementById("tColor").addEventListener("change", recolor);
+
+// click a part in the scene
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(); let down = null;
+renderer.domElement.addEventListener("pointerdown", function (e) { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener("pointerup", function (e) {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+  mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
+  const hits = ray.intersectObjects(scene.children, true).filter(function (h) { return h.object.userData.part && h.object.visible && h.object.material.opacity > 0.5; });
+  select(hits.length ? hits[0].object.userData.part : null);
+});
+
+/* ---------------------------------------------------------- panel modes */
+document.querySelectorAll("[data-pan]").forEach(function (b) {
+  b.addEventListener("click", function () {
+    document.querySelectorAll("[data-pan]").forEach(function (x) { x.classList.toggle("on", x === b); });
+    const mode = b.dataset.pan;
+    GROUPS.panel.visible = mode !== "off";
+    panelMats.forEach(function (m) { m.transparent = mode === "clear"; m.opacity = mode === "clear" ? 0.22 : 1; m.depthWrite = mode !== "clear"; m.needsUpdate = true; });
+  });
+});
+
+/* -------------------------------------------------------------- spreading */
+const vFront = new THREE.Vector3(0, cosT, sinT);
+function spread() {
+  const k = +document.getElementById("explode").value / 100;
+  Object.keys(GROUPS).forEach(function (id) {
+    const g = GROUPS[id], s = g.userData.spread || new THREE.Vector3();
+    g.position.copy(s).multiplyScalar(k);
+    if (g.userData.spreadV) g.position.add(vFront.clone().multiplyScalar(g.userData.spreadV * k));
+  });
+  dimGroup.visible = document.getElementById("tDims").checked && k < 0.05;
+}
+document.getElementById("explode").addEventListener("input", spread);
+document.getElementById("tDims").addEventListener("change", spread);
+
+/* ----------------------------------------------------------------- views */
+const VIEWS = {
+  whole: { p: [950, 330, 1250], t: [0, -260, 100] },
+  side: { p: [1500, -20, 190], t: [0, -40, 190], dims: true },
+  head: { p: [-330, 90, 330], t: [-10, 0, 120], pan: "clear" },
+  north: { p: [-520, -300, -900], t: [0, -420, -70] },
+  back: { p: [-640, -120, 330], t: [0, 0, 190] }
+};
+let goal = null;
+function setView(name) {
+  const v = VIEWS[name]; goal = { p: new THREE.Vector3().fromArray(v.p), t: new THREE.Vector3().fromArray(v.t) };
+  document.getElementById("tDims").checked = !!v.dims;         // the side view shows sizes, with names off to keep it readable
+  document.getElementById("tLabels").checked = !v.dims;
+  document.querySelector('[data-pan="' + (v.pan || "solid") + '"]').click();   // close-up sees through the glass
+  spread();
+  document.querySelectorAll("[data-view]").forEach(function (b) { b.classList.toggle("on", b.dataset.view === name); });
+}
+document.querySelectorAll("[data-view]").forEach(function (b) { b.addEventListener("click", function () { setView(b.dataset.view); }); });
+camera.position.fromArray(VIEWS.whole.p); controls.target.fromArray(VIEWS.whole.t);
+document.querySelector('[data-view="whole"]').classList.add("on");
+
+document.getElementById("shot").addEventListener("click", function () {
+  renderer.render(scene, camera);
+  const a = document.createElement("a"); a.download = "agrinode-mount-3d.png"; a.href = renderer.domElement.toDataURL("image/png"); a.click();
+});
+
+/* ------------------------------------------------------------------ loop */
+function resize() {
+  renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight;
+  if (innerWidth > 700) camera.setViewOffset(innerWidth, innerHeight, -135, 0, innerWidth, innerHeight);   // keep the scene clear of the side bar
+  else camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize); resize();
+const tmp = new THREE.Vector3();
+function frame() {
+  requestAnimationFrame(frame);
+  if (goal) {
+    camera.position.lerp(goal.p, 0.09); controls.target.lerp(goal.t, 0.09);
+    if (camera.position.distanceTo(goal.p) < 1 && controls.target.distanceTo(goal.t) < 1) goal = null;
+  }
+  if (document.getElementById("tSpin").checked && !goal) {
+    const a = 0.0025, c = Math.cos(a), s = Math.sin(a), dx = camera.position.x - controls.target.x, dz = camera.position.z - controls.target.z;
+    camera.position.x = controls.target.x + dx * c - dz * s; camera.position.z = controls.target.z + dx * s + dz * c;
+  }
+  controls.update();
+  const names = document.getElementById("tLabels").checked, dims = dimGroup.visible;
+  scene.updateMatrixWorld();
+  LABELS.forEach(function (l) {
+    const show = l.dim ? dims : (l.gnd ? true : names);
+    if (!show) { l.el.style.display = "none"; return; }
+    l.obj.getWorldPosition(tmp); tmp.project(camera);
+    if (tmp.z > 1) { l.el.style.display = "none"; return; }
+    l.el.style.display = "block";
+    l.el.style.left = ((tmp.x + 1) / 2 * innerWidth) + "px"; l.el.style.top = ((1 - tmp.y) / 2 * innerHeight) + "px";
+  });
+  renderer.render(scene, camera);
+}
+recolor(); spread(); frame();
+window.__mount = { THREE: THREE, scene: scene, camera: camera, controls: controls, setView: setView };
+})();
+</script>
+</body>
+</html>

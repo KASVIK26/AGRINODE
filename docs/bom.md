@@ -17,10 +17,11 @@ authoritative. "On invoice list" means bought, not tested. Shop pages were not o
 | Solar Power Manager (D) | Yes | 6-24 V input, 5 V out | See light-load risk in hardware.md |
 | WAAREE 10 W panel | Yes | Check label Voc < 24 V | |
 | 4 x Molicel INR18650-M35A, 3500 mAh | Yes | | Match before paralleling |
-| 2 x 18650 holder | Yes | | Slot count to confirm |
-| XL6009 boost with display | Yes | Set to 12 V before connecting | Switch off in sleep; display draws power |
-| AO3401 P-MOSFET x5 | Yes | SOT-23, for supply switching | |
-| IRLZ44N x2 | No (link list) | N-channel | |
+| 18650 holder, 1S3P | Owner has it | | For the three-cell pack |
+| 2 x 18650 holder (invoice) | Yes | | |
+| XL6009 boost with display | Yes | Owner set it to 12 V | Switch off in sleep; display draws power |
+| AO3401 P-MOSFET x5 | Yes | Not used | SOT-23 too small to hand-solder (owner) |
+| IRLZ44N x2 | Owner bought two | N-channel | One switches the sensor supply, one spare |
 | SanDisk 32GB Max Endurance | Yes | Yes | Format FAT32 |
 | Samsung T7 2TB SSD | Yes | Not usable by the node | Purpose unknown |
 | Jio SIM | Owner has it | | Data not yet tested on the board |
@@ -35,7 +36,10 @@ authoritative. "On invoice list" means bought, not tested. Shop pages were not o
 
 ## Still to confirm
 - LTE and GNSS antennas (check what came with the board)
-- Vented radiation shield for BME280
+- Stevenson screen for BME280: printing at the college, expected about 6 Dec
+  (MakerWorld model 1922952; needs three M4 rods). Check the material
+- Main enclosure inner size (drawings assume 230 x 110 x 68 mm)
+- 5 A fuse and holder; resistors: one 1 k, one 100 k
 - Camera window for the enclosure
 
 ## Other items listed (not verified)

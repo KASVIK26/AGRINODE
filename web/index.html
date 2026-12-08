@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-phase="night">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>AGRINODE field monitor</title>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;500;600&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="sky" aria-hidden="true"></canvas>
+
+  <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
+    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 22V11M12 11C12 6 8 4 4 4c0 5 3 7 8 7zM12 14c0-4 3-6 8-6 0 4-3 6-8 6z"/></symbol>
+    <symbol id="i-today" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></symbol>
+    <symbol id="i-field" viewBox="0 0 24 24"><path d="M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/></symbol>
+    <symbol id="i-trends" viewBox="0 0 24 24"><path d="M3 20h18M4 16l5-6 4 3 7-8"/></symbol>
+    <symbol id="i-photos" viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.500"/></symbol>
+    <symbol id="i-system" viewBox="0 0 24 24"><path d="M2 12h4l3-8 5 16 3-8h5"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h3M11 12h9M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+  </svg>
+
+  <main id="login" class="login" hidden>
+    <form id="loginForm" class="card glass">
+      <svg class="logo"><use href="#i-logo"/></svg>
+      <h1>AGRINODE</h1>
+      <p class="dim">Your field, live. Sign in to look around.</p>
+      <label>Email <input type="email" name="email" autocomplete="username" required></label>
+      <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+      <button type="submit">Sign in</button>
+      <p id="loginError" class="error" role="alert"></p>
+    </form>
+  </main>
+
+  <div id="app" hidden>
+    <header class="top glass">
+      <div class="title">
+        <svg class="logo"><use href="#i-logo"/></svg>
+        <h1>AGRINODE</h1>
+        <select id="nodeSelect" aria-label="Node" hidden></select>
+        <span id="seen" class="pill"></span>
+      </div>
+      <div class="who">
+        <button id="skyBtn" type="button" class="pill skychip" title="Sky settings and preview"><span id="wxChip"></span></button>
+        <span id="updated" class="dim" title="The page refreshes by itself"></span>
+        <span id="user" class="dim"></span>
+        <button id="signOut" class="plain">Sign out</button>
+      </div>
+    </header>
+
+    <nav class="dock glass" aria-label="Views">
+      <a href="#today"><svg><use href="#i-today"/></svg><span>Today</span></a>
+      <a href="#field"><svg><use href="#i-field"/></svg><span>3D field</span></a>
+      <a href="#trends"><svg><use href="#i-trends"/></svg><span>Trends</span></a>
+      <a href="#photos"><svg><use href="#i-photos"/></svg><span>Photos</span></a>
+      <a href="#system"><svg><use href="#i-system"/></svg><span>System</span></a>
+      <a href="#settings"><svg><use href="#i-settings"/></svg><span>Settings</span></a>
+    </nav>
+
+    <p id="notice" class="notice" role="status" hidden></p>
+    <p id="previewBanner" class="notice" hidden>Sky preview: only the background and lighting are pretend. Readings are real.
+      <button type="button" id="previewEnd" class="plain small">Back to live sky</button></p>
+
+    <main class="page">
+      <section class="view" id="view-today" aria-label="Today">
+        <div class="hero">
+          <div class="card glass hero-main">
+            <p id="greeting" class="dim"></p>
+            <p id="heroTemp" class="temp">—</p>
+            <p id="heroCaption" class="dim"></p>
+            <p id="heroCondition" class="condition"></p>
+            <div id="heroChips" class="chips"></div>
+          </div>
+          <div class="card glass">
+            <h2>Sun at the field</h2>
+            <div id="sunArc"></div>
+            <p id="sunText" class="dim"></p>
+          </div>
+        </div>
+
+        <div>
+          <h2 class="onsky">Needs attention</h2>
+          <ul id="alerts" class="alerts"></ul>
+        </div>
+
+        <div>
+          <h2 class="onsky">Field vitals</h2>
+          <div id="vitals" class="vitals"></div>
+        </div>
+
+        <div class="duo">
+          <div class="card">
+            <h2>Seven days</h2>
+            <div id="forecast" class="forecast"></div>
+            <p class="dim">Regional forecast from <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo.com</a> (CC BY 4.0), not measured by the node.</p>
+          </div>
+          <div class="stack">
+            <div class="card">
+              <h2>Water outlook</h2>
+              <div id="water"></div>
+            </div>
+            <div class="card live">
+              <h2>Live mode</h2>
+              <p id="liveState"></p>
+              <div id="liveButtons">
+                <button data-live="1">Go live for 1 hour</button>
+                <button data-live="8" class="plain">8 hours</button>
+                <button data-live="0" class="plain">Stop</button>
+              </div>
+              <p class="dim">A reading every 10 seconds, with the modem staying on, so it uses far more power. A sleeping node starts at its next upload. Soil is refreshed every 5 minutes, and readings pause for about a minute then.</p>
+            </div>
+            <div class="card">
+              <h2>Latest photo</h2>
+              <div id="lastPhoto"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-field" aria-label="3D field" hidden>
+        <div class="fieldwrap">
+          <div class="stagebox card">
+            <div class="stagetools">
+              <button type="button" id="whole" class="plain">Whole node</button>
+              <button type="button" id="xray" class="plain" aria-pressed="false">See inside the box</button>
+              <button type="button" id="spin" class="plain" aria-pressed="false">Rotate</button>
+            </div>
+            <div id="stage"></div>
+            <p id="stageNote" class="dim"></p>
+          </div>
+          <aside id="drawer" class="card"></aside>
+        </div>
+        <div id="partList" class="partlist" role="group" aria-label="Parts of the node"></div>
+      </section>
+
+      <section class="view" id="view-trends" aria-labelledby="h-trends" hidden>
+        <div class="bar">
+          <h2 id="h-trends" class="onsky">Trends</h2>
+          <div class="ranges" role="group" aria-label="Time range">
+            <button data-hours="0.25">Live, 15 min</button>
+            <button data-hours="1">1 hour</button>
+            <button data-hours="6">6 hours</button>
+            <button data-hours="24" class="on">24 hours</button>
+            <button data-hours="72">3 days</button>
+            <button data-hours="168">7 days</button>
+            <button data-hours="720">30 days</button>
+          </div>
+        </div>
+        <div class="card window">
+          <div class="row">
+            <button type="button" id="earlier" class="plain">&larr; Earlier</button>
+            <button type="button" id="later" class="plain">Later &rarr;</button>
+            <button type="button" id="zoomIn" class="plain">Zoom in</button>
+            <button type="button" id="zoomOut" class="plain">Zoom out</button>
+            <button type="button" id="toNow" class="plain">Back to now</button>
+          </div>
+          <form id="custom" class="row">
+            <label>From <input type="datetime-local" name="from" required></label>
+            <label>To <input type="datetime-local" name="to" required></label>
+            <button type="submit" class="plain">Show</button>
+          </form>
+          <p id="windowText" class="dim"></p>
+          <p id="coverage" class="row" hidden><span id="coverageText"></span> <button type="button" id="fit">Zoom to the data</button></p>
+        </div>
+        <div class="ranges filters" role="group" aria-label="Which charts">
+          <button type="button" data-group="all" class="on">All charts</button>
+          <button type="button" data-group="soil">Soil</button>
+          <button type="button" data-group="weather">Weather</button>
+          <button type="button" data-group="power">Power</button>
+          <button type="button" data-group="box">Box and link</button>
+        </div>
+        <div id="charts" class="charts"></div>
+        <div class="bar">
+          <button id="tableToggle" class="plain solid" aria-expanded="false">Show data table</button>
+          <button id="csv" class="plain solid">Download CSV</button>
+        </div>
+        <div id="table" class="tablewrap" hidden></div>
+      </section>
+
+      <section class="view" id="view-photos" aria-labelledby="h-photos" hidden>
+        <h2 id="h-photos" class="onsky">Photos</h2>
+        <div id="photos" class="photos"></div>
+      </section>
+
+      <section class="view" id="view-system" aria-label="System" hidden>
+        <div>
+          <h2 class="onsky">Latest reading <span id="latestTime"></span></h2>
+          <div id="groups" class="groups"></div>
+        </div>
+        <div>
+          <h2 class="onsky">System health <span id="healthRange"></span></h2>
+          <div id="health" class="card tiles"></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-settings" aria-labelledby="h-settings" hidden>
+        <h2 id="h-settings" class="onsky">Node settings</h2>
+        <form id="settings" class="card">
+          <div class="fields">
+            <label>Measure every (minutes, 5-60) <input type="number" name="interval_min" min="5" max="60" required></label>
+            <label>Daily photo time (India) <input type="time" name="photo_time" required></label>
+            <label>Photo compression (6 best - 30 smallest) <input type="number" name="photo_quality" min="6" max="30" required></label>
+            <label>Soil sensor warm-up (ms, 1000-30000) <input type="number" name="soil_warmup_ms" min="1000" max="30000" step="500" required></label>
+          </div>
+          <button type="submit" id="save">Save settings</button>
+          <p id="settingsState" class="dim"></p>
+        </form>
+        <form id="site" class="card">
+          <div class="fields">
+            <label>Where the node is installed (latitude, longitude) <input type="text" name="position" placeholder="22.70123, 75.87654" autocomplete="off"></label>
+          </div>
+          <button type="submit" id="saveSite">Save position</button>
+          <p id="siteState" class="dim"></p>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="skyPanel" class="card" aria-labelledby="h-sky">
+    <h2 id="h-sky">The sky</h2>
+    <p class="dim">It follows the real sun and the weather at the node. Move these to preview another time.</p>
+    <label>Time of day <b id="skyHourText"></b><input type="range" id="skyHour" min="0" max="23.75" step="0.25"></label>
+    <label>Month <select id="skyMonth"></select></label>
+    <label>Weather
+      <select id="skyWeather">
+        <option value="live">As it is now</option>
+        <option value="clear">Clear</option>
+        <option value="partly">Partly cloudy</option>
+        <option value="cloudy">Overcast</option>
+        <option value="drizzle">Drizzle</option>
+        <option value="rain">Rain</option>
+        <option value="storm">Thunderstorm</option>
+        <option value="fog">Fog</option>
+      </select>
+    </label>
+    <p id="skyCrop" class="dim"></p>
+    <label class="check"><input type="checkbox" id="skyMotion"> Moving clouds, rain and crops</label>
+    <div class="row">
+      <button type="button" id="skyLive">Back to live sky</button>
+      <button type="button" id="skyClose" class="plain">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="lightbox" aria-label="Photo">
+    <img id="lightImage" alt="">
+    <div class="row"><span id="lightTitle"></span><button type="button" id="lightClose" class="plain">Close</button></div>
+  </dialog>
+
+  <div id="tooltip" class="tooltip" hidden></div>
+  <script src="config.js"></script>
+  <script src="api.js"></script>
+  <script src="sun.js"></script>
+  <script src="weather.js"></script>
+  <script src="sky.js"></script>
+  <script src="chart.js"></script>
+  <script src="scene3d.js"></script>
+  <script src="views.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

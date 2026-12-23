@@ -3,6 +3,7 @@
 //   /queue/NNNNNNNN.json  waiting for the server, deleted after it confirms
 //   /pending/*.jpg      photos waiting; moved to /photo/ after upload
 //   /photo/*.jpg
+//   /failed/*.jpg       photos that would not upload, kept for reading off the card
 #pragma once
 #include "record.h"
 #include <vector>
@@ -22,5 +23,7 @@ String readFile(const String &path);
 void remove(const String &path);
 bool savePhoto(const String &name, const uint8_t *data, size_t size);
 void markPhotoSent(const String &path);
+uint8_t notePhotoAttempt(const String &path);  // counts one more try, returns the total
+void setAsidePhoto(const String &path);
 uint64_t freeMegabytes();
 }  // namespace storage

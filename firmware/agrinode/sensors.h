@@ -1,4 +1,4 @@
-// I2C sensors, both fuel gauges, the SD3031 clock and the RS485 soil sensor.
+// I2C sensors, both fuel gauges, the clock (DS3231 or SD3031) and the RS485 soil sensor.
 #pragma once
 #include "record.h"
 
@@ -12,7 +12,8 @@ bool present(uint8_t address);  // main bus (IO1, IO2) only
 
 // The clock and the pack gauge may be wired to either bus; they are found by themselves.
 bool clockFitted();
-bool readClock(time_t &utc);  // SD3031, stored as UTC
+const char *clockName();      // "DS3231", "SD3031" or "none"
+bool readClock(time_t &utc);  // stored as UTC
 bool setClock(time_t utc);
 
 // Powers the soil sensor, reads it, powers it off. Call only with the modem OFF.

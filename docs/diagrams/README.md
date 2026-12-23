@@ -23,5 +23,5 @@ python generate.py
 The generated files are overwritten. The schematic's routing is drawn by hand in
 `generate.py`, so a changed connection must be updated there too.
 
-**As built (8 December):** the two INA219 addresses are the other way round from the
-drawings: solar panel 0x41 (A0 bridged), 5 V supply 0x40.
+**As built (18 December):** the two INA219 addresses match the drawings: solar panel
+0x40, 5 V supply 0x41 (A0 bridged). The 8 December build had them the other way round.

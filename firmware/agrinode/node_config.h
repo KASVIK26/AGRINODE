@@ -18,7 +18,7 @@
 #define WIFI_PASSWORD ""
 #endif
 
-#define FW_VERSION "0.3.4"
+#define FW_VERSION "0.3.6"
 
 #if ARDUINO_USB_CDC_ON_BOOT  // USB would take IO19 and IO20 from the second I2C bus
 #error "Set Tools > USB CDC On Boot to Disabled."
@@ -51,11 +51,12 @@ constexpr int RGB = 38;
 
 namespace addr {
 constexpr uint8_t VEML7700 = 0x10;
-constexpr uint8_t RTC = 0x32;
+constexpr uint8_t RTC = 0x32;     // SD3031 clock
+constexpr uint8_t DS3231 = 0x68;  // DS3231 clock (the module also has a 0x57 EEPROM)
 constexpr uint8_t GAUGE = 0x36;  // both MAX17048s (separate buses)
 constexpr uint8_t AHT20 = 0x38;
-constexpr uint8_t INA_SOLAR = 0x41;  // as built: this one has the A0 solder bridge
-constexpr uint8_t INA_LOAD = 0x40;
+constexpr uint8_t INA_SOLAR = 0x40;  // as built (18 Dec): the plain module
+constexpr uint8_t INA_LOAD = 0x41;   // has the A0 solder bridge
 constexpr uint8_t BME_A = 0x76;
 constexpr uint8_t BME_B = 0x77;
 }  // namespace addr
@@ -64,6 +65,11 @@ namespace limits {
 constexpr long IST_OFFSET_S = 19800;
 constexpr float PACK_SAVER_V = 3.60f;     // proposed, tune from real data
 constexpr float PACK_CRITICAL_V = 3.40f;  // proposed
+// Below the cutoff there is no modem, camera or soil sensor until the pack has charged
+// back to the resume level. Readings still go to SD and are uploaded after that.
+constexpr float PACK_CUTOFF_V = 3.30f;
+constexpr float PACK_RESUME_V = 3.45f;
+constexpr uint8_t PHOTO_TRIES = 5;  // a photo that fails this often is moved to /failed
 constexpr uint32_t CYCLE_DEADLINE_S = 12 * 60;  // a stuck wake restarts after this
 constexpr uint32_t NETWORK_TIMEOUT_MS = 90000;
 // WiFi is tried first whenever WIFI_SSID is set in secrets.h (long bench tests).
@@ -88,10 +94,11 @@ constexpr uint8_t CRASHES_BEFORE_SAFE = 3;
 constexpr uint8_t SAFE_CYCLES = 6;
 constexpr uint32_t BENCH_KEY_WAIT_MS = 10000;
 constexpr uint32_t BENCH_IDLE_MS = 15UL * 60 * 1000;
+constexpr uint32_t BENCH_MAX_MS = 30UL * 60 * 1000;  // then a restart, whatever is running
 // The dashboard that starts at power-on gives up after this long without a visitor,
 // so an unattended power cut does not cost 30 minutes of readings.
 constexpr uint32_t POWER_ON_DASHBOARD_MS = 3UL * 60 * 1000;
 // Bench and demo: power-on or RESET starts the WiFi dashboard with no key press,
 // so it works without a computer. Set false before the field installation.
-constexpr bool DASHBOARD_AT_POWER_ON = true;
+constexpr bool DASHBOARD_AT_POWER_ON = false;
 }  // namespace limits

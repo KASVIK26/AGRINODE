@@ -8,7 +8,7 @@ the owner to change. "Untested" means not seen working on the real hardware.
 
 | Area | Built | Seen working on hardware or the live server |
 |---|---|---|
-| Sensors | BME280, AHT20, VEML7700, 2 x INA219, both MAX17048, SD3031 clock, RS485 soil | All but the clock and soil-on-manager-power. Clock chip answers (6 Dec, after swapping SDA and SCL); time not yet set and checked |
+| Sensors | BME280, AHT20, VEML7700, 2 x INA219, both MAX17048, SD3031 clock, RS485 soil | All but the clock and soil-on-manager-power. SD3031 answers (6 Dec) but its time was never set. A DS3231 on IO19/20 was set from 4G and read back (18 Dec); keeping time without power untested |
 | Local storage | Daily CSV, JSON upload queue (max 1000), photos | Queue and CSV: yes. Photos on SD: not in the full cycle |
 | Wake cycle | Crash guard, safe mode, 12-minute hang restart, saver and critical power modes, interval from server | One full cycle with upload (6 Dec). **Unattended sleep cycles: untested** |
 | Upload | 4G (PPP, HTTPS), retry, delete from queue only after "ok"; **WiFi only when set up, else 4G (0.3.1, WiFi untested)** | 4G: 7 queued records and live mode (6 Dec). WiFi: untested |

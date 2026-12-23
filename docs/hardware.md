@@ -79,8 +79,9 @@ internal sleep timer and take timestamps from the SD3031.
 **Second I2C bus: SDA = IO19, SCL = IO20** (firmware 0.3.2). On 8 Dec the external
 MAX17048 read correctly there (3.91 V, 65 %). The SD3031 module sends the first byte
 of a read correctly (seconds, counting) and then 0xFF, so multi-byte reads fail. Cause
-not found. Firmware 0.3.3 reads one register at a time (untested). 4G with
-the USB switch ON is untested. Without a working clock, the MAX17048 can go back to
+not found. Firmware 0.3.3 reads one register at a time (untested). On 18 Dec, 4G data
+and time sync worked with the USB switch ON (bench key `m`;
+upload that way untested). Without a working clock, the MAX17048 can go back to
 IO1/IO2 and the switch to OFF. The clock did
 not answer on the full main bus (8 Dec; it answered with only the AHT20 and both
 INA219 beside it). The firmware finds the clock and the external MAX17048 on either
@@ -98,11 +99,12 @@ C51) to ground, far too much capacitance for an I2C line.
 | Device | Address |
 |---|---|
 | VEML7700 | 0x10 |
-| SD3031 | 0x32 |
+| SD3031 (removed 18 Dec; the DS3231 replaces it) | 0x32 |
+| DS3231 clock (set and read back 18 Dec; keeping time without power untested); its module also shows an EEPROM at 0x57 | 0x68 |
 | MAX17048 (external breakout, if used) | 0x36 |
 | AHT20 | 0x38 |
-| INA219, 5 V supply to the node | 0x40 |
-| INA219, solar panel (A0 bridged; as built, seen 8 Dec) | 0x41 |
+| INA219, solar panel (as built, 18 Dec) | 0x40 |
+| INA219, 5 V supply to the node (A0 bridged) | 0x41 |
 | BME280 | 0x76 or 0x77 (prototype used 0x77) |
 
 SD3031 module (DFR0998): its pins run VCC, GND, **SCL, SDA** (SCL first). With the

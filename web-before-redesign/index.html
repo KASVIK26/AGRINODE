@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>AGRINODE field monitor</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="login" class="login" hidden>
+    <form id="loginForm" class="card">
+      <h1>AGRINODE</h1>
+      <p class="dim">Sign in to see the field node.</p>
+      <label>Email <input type="email" name="email" autocomplete="username" required></label>
+      <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+      <button type="submit">Sign in</button>
+      <p id="loginError" class="error" role="alert"></p>
+    </form>
+  </main>
+
+  <div id="app" hidden>
+    <header>
+      <div class="title">
+        <h1>AGRINODE</h1>
+        <select id="nodeSelect" aria-label="Node" hidden></select>
+        <span id="seen" class="pill"></span>
+      </div>
+      <div class="who">
+        <span id="updated" class="dim" title="The page refreshes by itself"></span>
+        <span id="user" class="dim"></span>
+        <button id="signOut" class="plain">Sign out</button>
+      </div>
+    </header>
+
+    <p id="notice" class="notice" role="status" hidden></p>
+
+    <main class="page">
+      <section aria-labelledby="h-attention">
+        <h2 id="h-attention">Needs attention</h2>
+        <ul id="alerts" class="alerts"></ul>
+      </section>
+
+      <section aria-labelledby="h-live">
+        <h2 id="h-live">Live mode</h2>
+        <div class="card live">
+          <p id="liveState"></p>
+          <div id="liveButtons">
+            <button data-live="1">Go live for 1 hour</button>
+            <button data-live="8" class="plain">8 hours</button>
+            <button data-live="0" class="plain">Stop</button>
+          </div>
+          <p class="dim">A reading every 10 seconds, with the modem staying on, so it uses far more power. A sleeping node starts at its next upload. Soil is refreshed every 5 minutes, and readings pause for about a minute then.</p>
+        </div>
+      </section>
+
+      <section aria-labelledby="h-now">
+        <h2 id="h-now">Latest reading <span id="latestTime" class="dim"></span></h2>
+        <div id="groups" class="groups"></div>
+      </section>
+
+      <section aria-labelledby="h-trends">
+        <div class="bar">
+          <h2 id="h-trends">Trends</h2>
+          <div class="ranges" role="group" aria-label="Time range">
+            <button data-hours="0.25">Live, 15 min</button>
+            <button data-hours="1">1 hour</button>
+            <button data-hours="6">6 hours</button>
+            <button data-hours="24" class="on">24 hours</button>
+            <button data-hours="72">3 days</button>
+            <button data-hours="168">7 days</button>
+            <button data-hours="720">30 days</button>
+          </div>
+        </div>
+        <div class="card window">
+          <div class="row">
+            <button type="button" id="earlier" class="plain">&larr; Earlier</button>
+            <button type="button" id="later" class="plain">Later &rarr;</button>
+            <button type="button" id="zoomIn" class="plain">Zoom in</button>
+            <button type="button" id="zoomOut" class="plain">Zoom out</button>
+            <button type="button" id="toNow" class="plain">Back to now</button>
+          </div>
+          <form id="custom" class="row">
+            <label>From <input type="datetime-local" name="from" required></label>
+            <label>To <input type="datetime-local" name="to" required></label>
+            <button type="submit" class="plain">Show</button>
+          </form>
+          <p id="windowText" class="dim"></p>
+          <p id="coverage" class="row" hidden><span id="coverageText"></span> <button type="button" id="fit">Zoom to the data</button></p>
+        </div>
+        <div class="ranges filters" role="group" aria-label="Which charts">
+          <button type="button" data-group="all" class="on">All charts</button>
+          <button type="button" data-group="soil">Soil</button>
+          <button type="button" data-group="weather">Weather</button>
+          <button type="button" data-group="power">Power</button>
+          <button type="button" data-group="box">Box and link</button>
+        </div>
+        <div id="charts" class="charts"></div>
+        <div class="bar">
+          <button id="tableToggle" class="plain" aria-expanded="false">Show data table</button>
+          <button id="csv" class="plain">Download CSV</button>
+        </div>
+        <div id="table" class="tablewrap" hidden></div>
+      </section>
+
+      <section aria-labelledby="h-health">
+        <h2 id="h-health">System health <span id="healthRange" class="dim"></span></h2>
+        <div id="health" class="card tiles"></div>
+      </section>
+
+      <section aria-labelledby="h-photos">
+        <h2 id="h-photos">Photos</h2>
+        <div id="photos" class="photos"></div>
+      </section>
+
+      <section aria-labelledby="h-settings">
+        <h2 id="h-settings">Node settings</h2>
+        <form id="settings" class="card">
+          <div class="fields">
+            <label>Measure every (minutes, 5-60) <input type="number" name="interval_min" min="5" max="60" required></label>
+            <label>Daily photo time (India) <input type="time" name="photo_time" required></label>
+            <label>Photo compression (6 best - 30 smallest) <input type="number" name="photo_quality" min="6" max="30" required></label>
+            <label>Soil sensor warm-up (ms, 1000-30000) <input type="number" name="soil_warmup_ms" min="1000" max="30000" step="500" required></label>
+          </div>
+          <button type="submit" id="save">Save settings</button>
+          <p id="settingsState" class="dim"></p>
+        </form>
+        <form id="site" class="card">
+          <div class="fields">
+            <label>Where the node is installed (latitude, longitude) <input type="text" name="position" placeholder="22.70123, 75.87654" autocomplete="off"></label>
+          </div>
+          <button type="submit" id="saveSite">Save position</button>
+          <p id="siteState" class="dim"></p>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <div id="tooltip" class="tooltip" hidden></div>
+  <script src="config.js"></script>
+  <script src="api.js"></script>
+  <script src="chart.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -45,7 +45,7 @@ bool begin() {
   SD_MMC.setPins(pins::SD_CLK, pins::SD_CMD, pins::SD_D0);
   mounted = SD_MMC.begin("/sdcard", true) && SD_MMC.cardType() != CARD_NONE;
   if (mounted) {
-    for (const char *folder : { "/log", "/queue", "/pending", "/photo" }) SD_MMC.mkdir(folder);
+    for (const char *folder : { "/log", "/queue", "/pending", "/photo", "/failed" }) SD_MMC.mkdir(folder);
   }
   return mounted;
 }
@@ -123,6 +123,25 @@ bool savePhoto(const String &name, const uint8_t *data, size_t size) {
 
 void markPhotoSent(const String &path) {
   String target = "/photo/" + baseName(path);
+  SD_MMC.remove(target);
+  SD_MMC.rename(path, target);
+}
+
+// The count is on the card, so it survives a restart in the middle of an upload.
+uint8_t notePhotoAttempt(const String &path) {
+  const char *counter = "/photo_try.txt";
+  String name = baseName(path);
+  String saved = SD_MMC.exists(counter) ? readFile(counter) : String();
+  int space = saved.lastIndexOf(' ');
+  int tries = space > 0 && saved.substring(0, space) == name ? saved.substring(space + 1).toInt() : 0;
+  tries = constrain(tries, 0, 200) + 1;
+  String text = name + " " + String(tries);
+  writeWhole(counter, (const uint8_t *)text.c_str(), text.length());
+  return tries;
+}
+
+void setAsidePhoto(const String &path) {
+  String target = "/failed/" + baseName(path);
   SD_MMC.remove(target);
   SD_MMC.rename(path, target);
 }

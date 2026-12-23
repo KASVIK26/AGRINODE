@@ -3,7 +3,9 @@
 Updated 5 December 2026.
 
 1. Main enclosure: what are its inner length, width and depth?
-2. Which GI pipe diameter, and can it be extended to 8 ft?
+2. Can the GI pipe be extended to 8 ft? Its diameter: owner measured 3.8 in round
+   (OD 30.7 mm) and also quoted 2 cm, which does not agree. Confirm with calipers; the
+   mount drawing uses 30.7 mm (9 Dec).
 3. Soil sensor depth: accept about 20 cm instead of 0.5 m?
 4. Stevenson screen: which plastic is the college printing it in?
 

@@ -4,7 +4,7 @@
   Normal wake:  sensors -> soil -> save to SD -> daily photo -> upload -> sleep
                 (upload goes over WiFi first if WIFI_SSID is set in secrets.h, else 4G)
   Live mode:    asked for by the server; stays awake and sends every 10 s
-  Bench mode:   press a key within 10 s of a power-on or RESET (115200 baud)
+  Bench mode:   type b within 10 s of a power-on or RESET (115200 baud)
 
   Rules built into the order of work:
    - data is written to SD before the modem is powered
@@ -37,6 +37,7 @@ Settings settings;
 esp_timer_handle_t deadline = nullptr;
 uint16_t liveSeconds = 0;  // live mode interval from the last server reply, 0 = off
 uint32_t soilReadAt = 0;
+RTC_DATA_ATTR bool batteryLow = false;  // below the cutoff and not yet recovered
 // The step in progress. RTC_NOINIT memory is left alone by a crash or restart (RTC_DATA
 // is reloaded by one). It holds noise after a power loss, so a second byte checks it.
 RTC_NOINIT_ATTR uint8_t stage;
@@ -116,6 +117,12 @@ uint8_t powerModeFor(const Reading &r) {
   return 0;
 }
 
+void updateBatteryLow(const Reading &r) {
+  if (!r.packOk || r.packV < 2.5f) batteryLow = false;  // a failed gauge must not silence the node
+  else if (r.packV < limits::PACK_CUTOFF_V) batteryLow = true;
+  else if (r.packV >= limits::PACK_RESUME_V) batteryLow = false;
+}
+
 uint32_t intervalSeconds(uint8_t powerMode) {
   uint32_t minutes = settings.intervalMin;
   if (powerMode == 1) minutes = min<uint32_t>(minutes * 3, 60);
@@ -171,6 +178,11 @@ uint16_t uploadQueue() {
     handleReply(reply);
   }
   for (const String &path : storage::pendingPhotos(1)) {
+    if (storage::notePhotoAttempt(path) > limits::PHOTO_TRIES) {
+      Serial.printf("Photo %s keeps failing: moved to /failed.\n", path.c_str());
+      storage::setAsidePhoto(path);
+      continue;
+    }
     File file = SD_MMC.open(path, FILE_READ);
     if (!file) break;
     int status = net::postFile(String(SERVER_URL) + PHOTO_PATH + path.substring(path.lastIndexOf('/') + 1), file);
@@ -411,12 +423,15 @@ uint32_t runCycle() {
 
   mark(ST_SENSORS);
   sensors::readAll(r);
-  mark(ST_SOIL);
-  if (!sensors::readSoil(r.soil, settings.soilWarmupMs)) state.soilErrors++;
+  updateBatteryLow(r);
+  r.powerMode = batteryLow ? 2 : powerModeFor(r);
+  if (!batteryLow) {
+    mark(ST_SOIL);
+    if (!sensors::readSoil(r.soil, settings.soilWarmupMs)) state.soilErrors++;
+  }
   soilReadAt = millis();
   r.time = time(nullptr);
   r.timeValid = timeIsSet();
-  r.powerMode = powerModeFor(r);
 
   mark(ST_SD);
   r.sdOk = storage::begin();
@@ -430,7 +445,9 @@ uint32_t runCycle() {
   Serial.println(json);
 
   bool again = false;
-  if (r.safeMode) {
+  if (batteryLow) {
+    Serial.printf("Battery low (%.2f V): no modem, camera or soil until %.2f V.\n", r.packV, limits::PACK_RESUME_V);
+  } else if (r.safeMode) {
     Serial.println("Safe mode after repeated crashes: no camera, no modem.");
   } else if (r.sdOk && r.powerMode < 2 && photoDue(r)) {
     mark(ST_PHOTO);
@@ -439,7 +456,7 @@ uint32_t runCycle() {
   saveState(state);  // keep progress if powering the modem restarts the board
   // Safe mode still uploads over WiFi. If such a cycle also dies (openCycles above 1),
   // the next one stays offline, so the node always reaches sleep again.
-  if (!r.safeMode || (net::wifiConfigured() && state.openCycles == 1)) {
+  if (!batteryLow && (!r.safeMode || (net::wifiConfigured() && state.openCycles == 1))) {
     again = networkSession(r, json, queued);
   }
 
@@ -462,13 +479,14 @@ void line(const char *name, bool pass, const String &detail = "") {
 void printSensors() {
   Reading r;
   sensors::readAll(r);
-  line("RTC SD3031", r.rtcOk, r.rtcOk ? isoTime(time(nullptr)) : "not set or missing");
+  line((String("RTC ") + sensors::clockName()).c_str(), r.rtcOk,
+       r.rtcOk ? isoTime(time(nullptr)) : "not set or missing");
   line("BME280 (outside air)", r.bmeOk,
        r.bmeOk ? String(r.airC, 1) + " C, " + String(r.airRh, 0) + " %RH, " + String(r.pressureHpa, 0) + " hPa" : "");
   line("AHT20 (box)", r.ahtOk, r.ahtOk ? String(r.boxC, 1) + " C, " + String(r.boxRh, 0) + " %RH" : "");
   line("VEML7700 (light)", r.luxOk, r.luxOk ? String(r.lux, 0) + " lux" : "");
-  line("INA219 solar 0x41", r.solarOk, r.solarOk ? String(r.solarV, 2) + " V, " + String(r.solarMa, 0) + " mA" : "");
-  line("INA219 5 V 0x40", r.loadOk, r.loadOk ? String(r.loadV, 2) + " V, " + String(r.loadMa, 0) + " mA" : "");
+  line("INA219 solar 0x40", r.solarOk, r.solarOk ? String(r.solarV, 2) + " V, " + String(r.solarMa, 0) + " mA" : "");
+  line("INA219 5 V 0x41", r.loadOk, r.loadOk ? String(r.loadV, 2) + " V, " + String(r.loadMa, 0) + " mA" : "");
   line("MAX17048 pack", r.packOk, r.packOk ? String(r.packV, 3) + " V, " + String(r.packPct, 0) + " %" : "");
   line("MAX17048 on board", r.boardOk, r.boardOk ? String(r.boardV, 3) + " V" : "is the CAM switch ON?");
 }
@@ -614,6 +632,16 @@ void printMenu() {
 // `first` is a command typed at the power-on prompt, or 0.
 void benchMode(char first) {
   Serial.println("\n=== BENCH MODE ===");
+  // Nothing in here may keep a field node from its readings for good.
+  esp_timer_handle_t limit = nullptr;
+  esp_timer_create_args_t args = {};
+  args.callback = [](void *) {
+    mark(ST_NONE);  // not a crash
+    esp_restart();
+  };
+  args.name = "bench";
+  esp_timer_create(&args, &limit);
+  esp_timer_start_once(limit, (uint64_t)limits::BENCH_MAX_MS * 1000ULL);
   printMenu();
   uint32_t lastKey = millis();
   while (millis() - lastKey < limits::BENCH_IDLE_MS) {
@@ -659,22 +687,35 @@ void benchMode(char first) {
     printMenu();
     lastKey = millis();
   }
+  esp_timer_stop(limit);
+  esp_timer_delete(limit);
   Serial.println("Leaving bench mode.");
 }
 
-// The first character typed within `ms`, or 0.
-char keyPressedWithin(uint32_t ms) {
-  uint32_t start = millis();
+// Waits up to `ms` for a b or a w typed on its own, and returns it, or 0. Anything else
+// is ignored: with no USB-serial adapter connected, noise can arrive on the RX pin.
+char menuKeyWithin(uint32_t ms) {
+  String typed;
+  uint32_t start = millis(), last = 0;
+  auto wanted = [&typed]() { return typed == "b" || typed == "w"; };
   while (millis() - start < ms) {
-    if (Serial.available()) {
-      char first = Serial.read();
-      delay(50);
-      while (Serial.available()) Serial.read();
-      return first == '\r' || first == '\n' ? ' ' : first;
+    while (Serial.available() && millis() - start < ms) {
+      char c = Serial.read();
+      if (c == '\r' || c == '\n') {
+        if (wanted()) return typed[0];
+        typed = "";
+      } else {
+        if (typed.length() < 8) typed += c;
+        last = millis();
+      }
+    }
+    if (typed.length() && millis() - last > 400) {
+      if (wanted()) return typed[0];
+      typed = "";
     }
     delay(20);
   }
-  return 0;
+  return wanted() ? typed[0] : 0;
 }
 
 // ---------------------------------------------------------------- entry
@@ -695,9 +736,9 @@ void setup() {
       dashboard::run(state, settings, limits::POWER_ON_DASHBOARD_MS);  // x, Close, or nobody comes
       led(0, 0, 0);
     }
-    Serial.println("Within 10 s: type w for the WiFi dashboard, or any key for bench mode.");
-    char key = keyPressedWithin(limits::BENCH_KEY_WAIT_MS);
-    if (key) benchMode(key == ' ' ? 0 : key);
+    Serial.println("Within 10 s: type b for bench mode, or w for the WiFi dashboard.");
+    char key = menuKeyWithin(limits::BENCH_KEY_WAIT_MS);
+    if (key) benchMode(key == 'w' ? 'w' : 0);
   }
 
   uint32_t seconds;

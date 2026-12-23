@@ -36,8 +36,8 @@ img{width:100%;border-radius:10px;margin-top:10px;display:none}
 <section><h2>Light, VEML7700 <span class="tag" id="t-lux"></span></h2><div class="grid" id="lux"></div></section>
 <section><h2>Inside the box, AHT20 <span class="tag" id="t-box"></span></h2><div class="grid" id="box"></div></section>
 <section><h2>Three-cell pack and board <span class="tag" id="t-pack"></span></h2><div class="grid" id="pack"></div></section>
-<section><h2>Solar panel, INA219 0x41 <span class="tag" id="t-solar"></span></h2><div class="grid" id="solar"></div></section>
-<section><h2>5 V supply, INA219 0x40 <span class="tag" id="t-load"></span></h2><div class="grid" id="load"></div></section>
+<section><h2>Solar panel, INA219 0x40 <span class="tag" id="t-solar"></span></h2><div class="grid" id="solar"></div></section>
+<section><h2>5 V supply, INA219 0x41 <span class="tag" id="t-load"></span></h2><div class="grid" id="load"></div></section>
 <section><h2>GPS position <span class="tag" id="t-gps"></span></h2><div class="grid" id="gps"></div>
 <button id="gnssButton">Start GPS</button>
 <p class="note">Needs open sky. Starts the modem, so soil readings pause while it runs.</p></section>

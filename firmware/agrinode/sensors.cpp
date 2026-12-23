@@ -133,6 +133,81 @@ const char *clockStore(TwoWire &bus, const uint8_t *stamp) {
   return written ? nullptr : "writing the time";
 }
 
+// DS3231 clock (the usual cheap module). Standard register map: 0x00..0x06 time in BCD,
+// 0x0E control, 0x0F status. Its times are handed over in the SD3031's layout (hour bit 7
+// set = 24-hour), so one parser serves both chips. Untested on hardware.
+constexpr uint8_t DS_CONTROL = 0x0E;
+constexpr uint8_t DS_STATUS = 0x0F;  // bit 7: the oscillator stopped since the time was set
+
+enum ReadResult { READ_OK, READ_FAILED, READ_UNSET };
+
+bool dsRead(TwoWire &bus, uint8_t reg, uint8_t *data, uint8_t count) {
+  bus.beginTransmission(addr::DS3231);
+  bus.write(reg);
+  if (bus.endTransmission(false) != 0) return false;
+  if (bus.requestFrom(addr::DS3231, count) != count) return false;
+  for (uint8_t i = 0; i < count; i++) data[i] = bus.read();
+  return true;
+}
+
+bool dsWrite(TwoWire &bus, uint8_t reg, const uint8_t *data, uint8_t count) {
+  bus.beginTransmission(addr::DS3231);
+  bus.write(reg);
+  bus.write(data, count);
+  return bus.endTransmission() == 0;
+}
+
+ReadResult ds3231Read(TwoWire &bus, uint8_t *stamp) {
+  uint8_t status;
+  if (!dsRead(bus, DS_STATUS, &status, 1)) return READ_FAILED;
+  if (status & 0x80) return READ_UNSET;  // new module, or its battery ran flat
+  for (int attempt = 0; attempt < 3; attempt++) {  // two reads must agree, as for the SD3031
+    uint8_t first[7], second[7];
+    if (!dsRead(bus, 0x00, first, 7) || !dsRead(bus, 0x00, second, 7)) continue;
+    if (memcmp(first + 1, second + 1, 6) != 0) continue;
+    if ((fromBcd(second[0] & 0x7F) - fromBcd(first[0] & 0x7F) + 60) % 60 > 2) continue;
+    memcpy(stamp, second, 7);
+    stamp[2] = (second[2] & 0x3F) | ((second[2] & 0x40) ? 0 : 0x80);  // bit 6 set = 12-hour
+    return READ_OK;
+  }
+  return READ_FAILED;
+}
+
+// Writes the time in 24-hour mode, makes sure the oscillator runs on battery, and clears
+// the "oscillator stopped" flag. Returns the step that failed.
+const char *ds3231Store(TwoWire &bus, const uint8_t *stamp) {
+  uint8_t regs[7];
+  memcpy(regs, stamp, 7);
+  regs[2] &= 0x3F;  // 24-hour mode: bits 7 and 6 clear
+  regs[3] += 1;     // this chip counts the weekday 1 to 7
+  if (!dsWrite(bus, 0x00, regs, 7)) return "writing the time";
+  const uint8_t control = 0x1C;  // power-up default: oscillator on, no alarms
+  if (!dsWrite(bus, DS_CONTROL, &control, 1)) return "the control register";
+  uint8_t status;
+  if (!dsRead(bus, DS_STATUS, &status, 1)) return "reading the status";
+  status &= 0x7F;
+  if (!dsWrite(bus, DS_STATUS, &status, 1)) return "clearing the stopped flag";
+  return nullptr;
+}
+
+// Which clock chip answers, on either bus: the DS3231 first, then the SD3031. 0 if none.
+uint8_t clockAddress() {
+  sensors::begin();
+  for (uint8_t a : { addr::DS3231, addr::RTC }) {
+    if (answers(Wire, a)) return a;
+  }
+  openWire1(pins::I2C2_SDA, pins::I2C2_SCL);
+  uint8_t found = 0;
+  for (uint8_t a : { addr::DS3231, addr::RTC }) {
+    if (answers(Wire1, a)) {
+      found = a;
+      break;
+    }
+  }
+  Wire1.end();
+  return found;
+}
+
 // The library's begin() takes new memory on every call and never gives it back, so it
 // runs once per boot. After that, enable() is enough to wake the sensor.
 bool vemlReady() {
@@ -241,7 +316,7 @@ String devices() {
   list += "| second bus (IO19, IO20):";
   openWire1(pins::I2C2_SDA, pins::I2C2_SCL);
   bool any = false;
-  for (uint8_t a : { addr::RTC, addr::GAUGE }) {
+  for (uint8_t a : { addr::DS3231, addr::RTC, addr::GAUGE }) {
     if (!answers(Wire1, a)) continue;
     snprintf(text, sizeof(text), " 0x%02X", a);
     list += text;
@@ -257,13 +332,33 @@ void scan(Print &out) {
 }
 
 bool clockFitted() {
-  return onItsBus(addr::RTC, [](TwoWire &) { return true; });
+  return clockAddress() != 0;
+}
+
+const char *clockName() {
+  switch (clockAddress()) {
+    case addr::DS3231: return "DS3231";
+    case addr::RTC: return "SD3031";
+    default: return "none";
+  }
 }
 
 bool readClock(time_t &utc) {
-  return onItsBus(addr::RTC, [&utc](TwoWire &bus) {
+  uint8_t chip = clockAddress();
+  if (!chip) return false;
+  return onItsBus(chip, [&utc, chip](TwoWire &bus) {
     uint8_t reg[7];
-    if (!clockReadTime(bus, reg)) {
+    if (chip == addr::DS3231) {
+      ReadResult got = ds3231Read(bus, reg);
+      if (got == READ_UNSET) {
+        Serial.println("DS3231 holds no valid time (new module, or its battery was flat).");
+        return false;
+      }
+      if (got == READ_FAILED) {
+        Serial.println("DS3231 answers, but its time could not be read.");
+        return false;
+      }
+    } else if (!clockReadTime(bus, reg)) {
       Serial.println("Clock answers, but its time could not be read.");
       return false;
     }
@@ -295,11 +390,14 @@ bool setClock(time_t utc) {
                              toBcd(parts.tm_year - 100) };
   const char *where = nullptr;  // set once the clock has answered
   const char *failed = nullptr;
-  onItsBus(addr::RTC, [&](TwoWire &bus) {
-    where = &bus == &Wire ? "IO1/IO2" : "IO19/IO20";
-    failed = clockStore(bus, stamp);
-    return !failed;
-  });
+  uint8_t chip = clockAddress();
+  if (chip) {
+    onItsBus(chip, [&](TwoWire &bus) {
+      where = &bus == &Wire ? "IO1/IO2" : "IO19/IO20";
+      failed = chip == addr::DS3231 ? ds3231Store(bus, stamp) : clockStore(bus, stamp);
+      return !failed;
+    });
+  }
   if (!where) {
     Serial.println("Clock: no answer on IO1/IO2 or IO19/IO20.");
     return false;

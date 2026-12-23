@@ -40,7 +40,10 @@
   #err { position: fixed; inset: 30% 20%; display: none; color: #10233f; font-size: 15px; text-align: center; }
   #note { position: fixed; right: 12px; bottom: 10px; font-size: 11px; color: #27364f; background: rgba(255,255,255,.78);
           padding: 4px 8px; border-radius: 6px; max-width: 440px; }
-  @media (max-width: 700px) { #bar { width: 170px; } #info { width: 230px; } #note { display: none; } }
+  #menu { display: none; }
+  @media (max-width: 700px) { #bar { width: 170px; } #info { width: 230px; } #note { display: none; }
+    #menu { display: block; position: fixed; left: 12px; bottom: 12px; z-index: 5; width: auto; padding: 8px 16px; font-weight: 600; }
+    #bar.hide { display: none; } }
 </style>
 </head>
 <body>
@@ -68,8 +71,9 @@
   <h2>Picture</h2>
   <button id="shot">Save picture (PNG)</button>
 </div>
+<button id="menu" onclick="document.getElementById('bar').classList.toggle('hide')">Menu</button>
 <div id="info" class="panel"><button id="close">x</button><h3></h3><p></p><table></table></div>
-<div id="note">Drag to turn, scroll to zoom, right-drag to move, click a part. 1 in pipe assumed. Sizes from a photo and paper geometry: measure before cutting.</div>
+<div id="note">Drag to turn, scroll to zoom, right-drag to move, click a part. Pipe OD 30.7 mm (from the 3.8 in circumference; the 2 cm quoted earlier does not match, check with calipers). Sizes from a photo and paper geometry: measure before cutting.</div>
 <div id="err">The 3D library did not load. Connect to the internet and reload this page.</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -82,10 +86,10 @@ if (!window.THREE || !THREE.OrbitControls) { document.getElementById("err").styl
 /* ------------------------------------------------------------------ data */
 // World axes (mm): x = east, y = up, z = south. Pole axis is x=0, z=0. y=0 is the top of the pipe.
 const TILT = 35, D2R = Math.PI / 180;
-const R = 16.85;                 // 1 in pipe, outer radius
+const R = 15.35;                 // outer radius: 3.8 in circumference = 96.5 mm, so OD 30.7 mm
 const GROUND = -1067;            // 3.5 ft of pipe above ground
-const PLATE_S = R + 3 + 5;       // south face of the head plate (rubber 3 + plate 5) = 24.85
-const PX = 54.85;                // z of pivot P (30 mm out from the plate face)
+const PLATE_S = R + 3 + 5;       // south face of the head plate (rubber 3 + plate 5) = 23.35
+const PX = PLATE_S + 30;         // z of pivot P (30 mm out from the plate face) = 53.35
 const Py = 60, Qy = -190;        // pivot P height, strut foot Q height
 const P = new THREE.Vector3(0, Py, PX);
 const sinT = Math.sin(TILT * D2R), cosT = Math.cos(TILT * D2R);
@@ -118,10 +122,10 @@ const PART = {
   p5: { n: "5  Head plate", c: 0xb79cff, role: "Clamped to the pole",
     t: "Flat plate on the pole's south face, 150 mm above the pipe top to 230 mm below it. Two U-bolts clamp it; rubber sits between plate and pipe.",
     r: [["Material", "Aluminium flat 63 x 5"], ["Cut", "380 mm, qty 1"],
-        ["U-bolts", "4 x 8.5 at 180 and 280 mm from the top, +/- half the U-bolt leg spacing"],
+        ["U-bolts", "4 x 8.5 at 180 and 280 mm from the top, at +/-19 mm from the centre line (legs 38.7 mm apart for a 30.7 mm pipe)"],
         ["Ears", "2 csk 5.5 at 80 and 100 mm from the top; 2 csk 5.5 at 330 and 350 mm"],
         ["VEML shelf", "2 x 5.5 at 25 mm from the top, +/-20 mm"],
-        ["Width", "U-bolt leg spacing + ~25 mm"]] },
+        ["Width", "63 stays: leg spacing 38.7 + ~25 = 64, hole to plate edge 12 mm"]] },
   p6: { n: "6  VEML shelf", c: 0xffd54a, role: "Holds the light sensor",
     t: "Angle with its vertical flange on the plate's north face above the pipe top. The VEML box lies level on the horizontal flange, so it reads horizontal light and never shades the panel.",
     r: [["Material", "Aluminium angle 40 x 40 x 3"], ["Cut", "120 mm, axis east-west, qty 1"],
@@ -129,21 +133,24 @@ const PART = {
   p7: { n: "7  Box bar", c: 0x4fd0d0, role: "Carries the main enclosure",
     t: "Backing bar on the pole's north face. Box ears bolt to it with countersunk M4 screws from the back; the two U-bolts sit above and below the box.",
     r: [["Material", "Aluminium flat 63 x 5"], ["Cut", "400 mm, qty 1"],
-        ["U-bolts", "4 x 8.5, 20 mm in from each end"],
+        ["U-bolts", "4 x 8.5, 20 mm in from each end, at +/-19 mm from the centre line"],
         ["Box ears", "2 countersunk M4 from the back. Mark from the real box: ear spacing is not published"]] },
   p8: { n: "8  Rubber strips", c: 0x2a2a2a, role: "Plate to pipe",
     t: "3 mm EPDM or neoprene between each plate and the pipe, pierced for the U-bolts. Stops galvanic contact and slipping.",
     r: [["Cut", "63 x 230 mm (head plate) and 63 x 400 mm (box bar)"]] },
   ub: { n: "U-bolts (4)", c: 0xb8bec4, role: "M8, sized to the pipe", t: "Two clamp the head plate from the north, two clamp the box bar from the south side of the pipe.",
-    r: [["Size", "M8, for the real pipe OD (leg spacing about OD + 4 mm)"], ["Finish", "Stainless or galvanised"]] },
+    r: [["Size", "M8 rod, inside width 31 to 32 mm for the 30.7 mm pipe (a 1 in / 34 mm U-bolt is 3 mm loose: it still clamps but needs more thread)"],
+        ["Legs", "Inside height 55 mm or more (straight leg at least 40 mm past the pipe centre line), thread 20 mm or more (plate 5 + rubber 3 + washer + nyloc)"],
+        ["Finish", "Stainless or galvanised"]] },
   pin: { n: "M6 pins (3)", c: 0xb8bec4, role: "Pivot P, strut S and Q", t: "SS304 M6 x 20 with nyloc nuts. Single-shear, east-west axis. Tighten fully once the angle is set.",
     r: [["Stack W to E", "P: ear 1, spine flange. S: strut, spine flange. Q: ear 2, strut"]] },
   panel: { n: "WAAREE WS-10/12V panel", c: 0x1b3f8f, role: "10 W, 300 x 350 mm",
     t: "Faces south at 35 degrees. Voc 21.07 V, Vmp 17.03 V, 1.35 kg. Four slots on the two 300 mm sides (~12 x 6 mm, ~140 mm apart, rows ~320 mm apart).",
     r: [["Slots", "M5, not M6"], ["Cable", "Leaves the junction box on the back"]] },
   jb: { n: "Panel junction box", c: 0x222222, role: "On the panel back", t: "About 50 x 50 mm, halfway along, to one side of the middle line. Measure its height on the real panel.", r: [] },
-  pole: { n: "GI pipe", c: 0xb9c2c9, role: "5 ft, 1.5 ft buried", t: "1 in pipe assumed (OD 33.7 mm). The pin positions do not depend on the diameter; plate width and U-bolts do.",
-    r: [["Above ground", "1067 mm (3.5 ft)"], ["Buried", "457 mm (1.5 ft)"], ["Open", "Pipe outer diameter still unknown"]] },
+  pole: { n: "GI pipe", c: 0xb9c2c9, role: "5 ft, 1.5 ft buried", t: "OD 30.7 mm, from a 3.8 in (96.5 mm) tape measurement round the pipe. The pin positions, strut, spine and cross bars do not depend on the diameter; only the U-bolts and the plate-to-pipe offset do.",
+    r: [["Above ground", "1067 mm (3.5 ft)"], ["Buried", "457 mm (1.5 ft)"],
+        ["Open", "2 cm was also quoted. It cannot be the OD (that would be 6.3 cm round). If it is the bore, the wall is about 5 mm. Confirm with calipers"]] },
   box: { n: "Main enclosure", c: 0xe8e8e2, role: "Robu IP65 ABS, 240 x 120 x 75", t: "On the north face, glands on the bottom, camera window on the lid facing north. Inside layout: see agrinode-3d.html.",
     r: [["Outer size", "240 x 120 x 75 mm"], ["Ears", "At the two ends: spacing to measure"], ["Glands", "4 x PG9 on the bottom: panel, soil, BME280, VEML7700 (24 mm pitch is tight)"]] },
   veml: { n: "VEML7700 enclosure", c: 0x333333, role: "Probots IP65, clear lid", t: "75 x 50 x 30 mm, mounting ears, no glands included. Level on the shelf.",

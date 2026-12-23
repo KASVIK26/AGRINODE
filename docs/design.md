@@ -63,8 +63,8 @@ critical).
 
 ## Power layout
 See hardware.md. One cell in the board holder, three on the solar manager.
-- INA219 0x41 (A0 bridged, as built): solar panel into the solar manager
-- INA219 0x40: solar manager 5 V output to the node
+- INA219 0x40 (plain, as built): solar panel into the solar manager
+- INA219 0x41 (A0 bridged): solar manager 5 V output to the node
 - External MAX17048: the three-cell pack. On-board MAX17048: the board's cell
 - INA219 values are snapshots taken while awake, not daily energy totals
 

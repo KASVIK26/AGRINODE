@@ -2,7 +2,11 @@
 
 ESP32-S3 (Waveshare SIM7670G V2).
 
-- [agrinode/](agrinode/agrinode.ino): the node firmware, version 0.3.4 (adds a second
+- [agrinode/](agrinode/agrinode.ino): the node firmware, version 0.3.6 (0.3.6 adds a low-battery
+  cutoff, sets aside a photo that keeps failing to upload, and opens bench mode only on
+  `b` or `w`; **untested on hardware**. 0.3.5 adds a
+  DS3231 clock at 0x68, found on either bus and preferred when both clocks answer;
+  set and read back on the board 18 Dec, keeping time without power untested. 0.3.4 added a second
   I2C bus on IO19/IO20 for the clock and the pack gauge; the clock answered there on
   8 December). It drives the SD3031 itself and reads one register at a time, because this
   module stops after the first byte of a read; **setting and reading the time is untested**.
@@ -69,7 +73,7 @@ always replaces it. Bench key `l` shows what the modem replies.
 
 ## Build
 Libraries: Adafruit AHTX0, BME280, INA219, VEML7700 (with BusIO and Unified
-Sensor). The SD3031 clock needs no library.
+Sensor). The clocks (DS3231, SD3031) need no library.
 
 Arduino IDE: ESP32S3 Dev Module, PSRAM OPI, Flash 16MB, partition 16M (3MB APP /
 9.9MB FATFS), USB CDC On Boot disabled. Serial Monitor 115200.
@@ -78,8 +82,8 @@ Board switches: CAM ON; 4G and HUB OFF. Battery slide switch ON. USB switch ON i
 clock or the pack gauge is wired to IO19 (SDA) and IO20 (SCL), otherwise OFF.
 
 ## Bench mode
-Press RESET, type `x` to close the dashboard that starts by itself, then press any
-key within 10 seconds.
+Press RESET, then type `b` within 10 seconds (or `w` for the WiFi dashboard). Bench
+mode restarts into normal work after 30 minutes.
 
 | Key | Test |
 |---|---|
@@ -120,5 +124,4 @@ server address and keys. With no server address, records stay queued on the SD c
 (up to 1000; the CSV logs keep everything). What the node sends and what the replies
 mean: [backend/README.md](../backend/README.md).
 
-To test an upload on the bench: press RESET, type `x` to close the dashboard, then
-send `c` within 10 seconds.
+To test an upload on the bench: press RESET, type `b` within 10 seconds, then send `c`.

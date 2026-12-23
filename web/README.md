@@ -75,7 +75,12 @@ python -m http.server 8000 --bind 127.0.0.1 --directory web
 Then open <http://localhost:8000> and sign in with a Supabase user who is listed in
 `members` (see [backend/README.md](../backend/README.md)).
 
-## Put it online (Cloudflare Pages)
-Create a Pages project by direct upload and upload this `web` folder, including
-`config.js`. The publishable key in it is meant for browsers; on its own it reads
-nothing. `_headers` applies the security headers there. Not yet deployed.
+## Online
+Deployed on 9 December 2026 to <https://agrinode.pages.dev> (Cloudflare Pages, direct
+upload; pushing to GitHub does not update it). To publish changes:
+```bash
+npx wrangler login
+npx wrangler pages deploy web --project-name agrinode --branch main
+```
+The upload must include `config.js`. The publishable key in it is meant for browsers;
+on its own it reads nothing. `_headers` applies the security headers there.
